@@ -28,7 +28,20 @@ if [ -z "${DSHD_KEYSTORE:-}" ]; then
   echo "DSHD_KEYSTORE is required; refusing to produce an unsigned release" >&2
   exit 2
 fi
-ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" "$GRADLE" --no-daemon :app:assembleRelease
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+attempt=1
+while true; do
+  if "$GRADLE" --no-daemon :app:assembleRelease; then
+    break
+  fi
+  if [ "$attempt" -ge 3 ]; then
+    echo "release build failed after $attempt attempts" >&2
+    exit 1
+  fi
+  echo "release build attempt $attempt failed; retrying..." >&2
+  attempt=$((attempt + 1))
+  sleep 20
+done
 APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 mkdir -p "$ROOT/dist"
 cp "$APK" "$ROOT/dist/dshd-android-release.apk"

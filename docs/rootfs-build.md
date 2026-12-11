@@ -3,10 +3,12 @@
 本文整理 DSHD Android APK 中 `assets/rootfs.tar.xz` 的来源、加工步骤、校验值和
 当前不可完全复现的部分。
 
-> 结论先说：**它不是仓库里的 debootstrap 脚本从零生成的**。当前 rootfs 来自
-> Cortex 的 Ubuntu 24.04 arm64 用户态，在设备上 provision 出 Node 24 + dsh，
-> 再经过兼容补丁、裁剪、脱敏和打包得到。仓库能复现“从已有 rootfs 到 APK”的
-> 加工和构建，但还不能从 Ubuntu 基础镜像一键重建整套运行时。
+> 当前实现：`scripts/build-rootfs-source.sh` 使用 Cortex 的构建方法，从官方
+> `ubuntu:24.04` arm64 Docker 镜像生成基础 rootfs，再安装 Node 24、dsh 和
+> Android 补丁。**不再从 Cortex APK 或旧 DSHD APK 中提取 rootfs。**
+>
+> 基础 Ubuntu 镜像本身仍来自 Docker Hub；仓库固定了 Cortex、Node、dsh 版本，
+> 但 Ubuntu apt 包版本仍受构建日期影响。
 
 ## 1. 总览
 
@@ -30,19 +32,20 @@ APK assets/rootfs.tar.xz（xz 原样存储，不再二次压缩）
 App 私有 files/rootfs
 ```
 
-## 2. 基础镜像：Cortex 的 Ubuntu 24.04
+## 2. 基础镜像：从 ubuntu:24.04 构建
 
-- 来源：Cortex Android APK（`org.cortex.terminal`）的
-  `/data/data/org.cortex.terminal/files/cortex`。
-- 用户态：Ubuntu 24.04 arm64，glibc。
+- 来源：官方 Docker 镜像 `ubuntu:24.04`（`linux/arm64`），按 Cortex v1.26.50
+  的构建方法生成；不是从 Cortex APK 提取。
+- 用户态：Ubuntu 24.04 arm64，glibc 2.39。
 - 运行机制：Cortex 的 `libcortex-hook.so` 把 `/usr`、`/etc`、`/home` 等逻辑路径
   重定向到 App 私有目录；glibc ELF 直接在 Android 内核上运行，不使用 PRoot/VM。
 - targetSdk 28 是刻意的：允许从 App 私有目录执行 glibc loader 和 Node。
 - 许可证：Cortex Apache-2.0；Ubuntu 包按各自许可证分发，见 `NOTICE` 和
   `docs/third-party.md`。
 
-`scripts/install-cortex-rootfs.sh` 做的是复制和初始修补，不负责从 Ubuntu 镜像
-创建这个基础 rootfs。
+当前由 `scripts/build-rootfs-source.sh` 自动执行：
+`ubuntu:24.04` 容器 → 复制 Cortex 风格 overlay/hook → `apt-get update/upgrade`
+→ 安装 Node/dsh → `docker export` → Cortex linker patch → DSHD 补丁 → xz。
 
 
 ## 2.1 Cortex 基础 rootfs 的上游构建方式
@@ -190,9 +193,9 @@ Cortex App 首次启动时由 `BootstrapManager` 从 `assets/bootstrap-arm64.tar
 - 启动解包逻辑：  
   <https://github.com/ssfuisu/cortex/blob/v1.26.50/app/src/main/java/org/cortex/terminal/runtime/BootstrapManager.kt>
 
-## 3. Runtime Provision（历史步骤，未完全脚本化）
+## 3. Runtime Provision（已由脚本自动执行）
 
-在 Cortex 终端中把运行时装进 rootfs，最终目录：
+`build-rootfs-source.sh` 在 Ubuntu 容器内安装运行时，最终目录：
 
 ```text
 /opt/node24/                         # 官方 Linux arm64 Node 24
@@ -215,8 +218,9 @@ Cortex App 首次启动时由 `BootstrapManager` 从 `assets/bootstrap-arm64.tar
 - 安装 `@deepseek-ai/dsh-android-bridge` 插件；
 - 删除测试期的 npm/apt 缓存，避免把本机历史带进发布包。
 
-**复现缺口**：Node 24 的获取、`npm install`/`pnpm`、dsh 版本锁定和 Cortex 基础
-镜像获取没有形成单一脚本；这是当前 rootfs 制作链最不“可复现”的一段。
+运行时版本和安装命令现在都写在脚本中：Node 24.22.2、npm 11.19.1、
+pnpm 10.34.9、`@deepseek-ai/dsh@0.2.2-rc.1`；npm 安装脚本使用
+`--allow-scripts`，确保 node-pty、koffi 等原生模块生成。
 
 ## 4. 兼容补丁
 
@@ -338,18 +342,18 @@ unzip -p dshd-android-release.apk assets/rootfs.tar.xz > ...-sanitized.tar.xz
 
 | 阶段 | 仓库可复现 | 说明 |
 | --- | --- | --- |
-| Cortex 基础 rootfs 获取 | 否 | 需要 Cortex APK/设备提取 |
-| Node/dsh 安装 | 否 | 历史手工 provision，无单一脚本 |
-| 兼容补丁 | 是 | 脚本齐全，但依赖已有 dsh 目录 |
+| Cortex 基础 rootfs 获取 | 是（依赖 Docker tag） | `scripts/build-rootfs-source.sh`，从 `ubuntu:24.04` 生成 |
+| Node/dsh 安装 | 是（版本固定） | 脚本安装 Node 24.22.2、npm/pnpm、dsh 0.2.2-rc.1 |
+| 兼容补丁 | 是 | 脚本齐全，依赖已安装的 dsh 目录 |
 | strip/裁剪 | 是 | `slim-rootfs.sh` |
-| 脱敏打包 | 部分 | `pack-rootfs.sh` + 人工归档检查 |
+| 脱敏打包 | 是（需人工抽查） | `pack-rootfs.sh` + 归档检查 |
 | 嵌入/签名 APK | 是 | Gradle + GitHub Actions |
 | 从 APK 提取公开 rootfs | 是 | `publish-rootfs.yml` |
 
 如果要做到真正“一键从零重建”，下一步应补：
 
-1. 固定 Cortex 基础 rootfs 来源和 SHA-256；
-2. 把 Node 24、pnpm、dsh 版本和安装命令写成脚本；
+1. 把 `ubuntu:24.04` 固定到 image digest，避免 tag 漂移；
+2. 固定 Ubuntu snapshot/apt 包版本；
 3. 把全部补丁串成幂等 pipeline；
 4. 用固定 owner/time 的确定性 tar，并生成 SBOM；
 5. 在 CI 中做 secret scan 和归档内容检查。

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Rootfs base is now built from the official `ubuntu:24.04` Docker image using
+  the Cortex bootstrap method, instead of extracting a prebuilt rootfs from an
+  APK. The pipeline pins Cortex v1.26.50, Node 24.22.2, npm 11.19.1,
+  pnpm 10.34.9 and dsh 0.2.2-rc.1.
+
 ## 0.3.3 — 2026-11-21
 
 - Migrate the native Android shell from Java to Kotlin (`MainActivity`,

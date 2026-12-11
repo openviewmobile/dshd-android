@@ -3,18 +3,10 @@ name: Full APK release
 on:
   workflow_dispatch:
     inputs:
-      rootfs_url:
-        description: Public HTTPS URL of the sanitized rootfs .tar.xz
-        required: true
-        default: https://github.com/openviewmobile/dshd-android/releases/download/rootfs-0.3.2/dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf-sanitized.tar.xz
-      rootfs_sha256:
-        description: SHA-256 of that rootfs archive
-        required: true
-        default: 0c91ec900505963afe6cb7e2240bd0161a1d59bd46dc1a6e3a397c7395b18635
       tag:
         description: Existing tag to attach the APK to
         required: true
-        default: v0.3.2
+        default: v0.3.3
 permissions:
   contents: write
 
@@ -25,8 +17,6 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      ROOTFS_URL: ${{ inputs.rootfs_url || vars.ROOTFS_URL || 'https://github.com/openviewmobile/dshd-android/releases/download/rootfs-0.3.2/dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf-sanitized.tar.xz' }}
-      ROOTFS_SHA256: ${{ inputs.rootfs_sha256 || vars.ROOTFS_SHA256 || '0c91ec900505963afe6cb7e2240bd0161a1d59bd46dc1a6e3a397c7395b18635' }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -50,19 +40,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Validate release inputs
+      - name: Set up QEMU for arm64 Docker
+        uses: docker/setup-qemu-action@v3
+
+      - name: Validate release signing secrets
         run: |
-          test -n "$ROOTFS_URL" || { echo "ROOTFS_URL is required"; exit 2; }
-          printf '%s' "$ROOTFS_SHA256" | grep -Eq '^[0-9a-fA-F]{64}$' || { echo "ROOTFS_SHA256 must be 64 hex"; exit 2; }
           test -n "$ANDROID_KEYSTORE_BASE64" || { echo "ANDROID_KEYSTORE_BASE64 secret is required"; exit 2; }
           test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "ANDROID_KEYSTORE_PASSWORD secret is required"; exit 2; }
           test -n "$ANDROID_KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS secret is required"; exit 2; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD secret is required"; exit 2; }
 
-      - name: Download and verify sanitized rootfs
+      - name: Build rootfs from Ubuntu 24.04 source
         run: |
-          curl -fL --retry 3 --connect-timeout 20 "$ROOTFS_URL" -o "$RUNNER_TEMP/rootfs.tar.xz"
-          echo "$ROOTFS_SHA256  $RUNNER_TEMP/rootfs.tar.xz" | sha256sum -c -
+          chmod +x scripts/build-rootfs-source.sh
+          scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz
+          ls -lh dist/dshd-rootfs-source.tar.xz dist/dshd-rootfs-source.tar.xz.sha256 2>/dev/null || true
 
       - name: Decode release keystore
         run: |
@@ -71,7 +63,7 @@ jobs:
 
       - name: Build full embedded-rootfs release APK
         env:
-          DSHD_EMBED_ROOTFS: ${{ runner.temp }}/rootfs.tar.xz
+          DSHD_EMBED_ROOTFS: ${{ github.workspace }}/dist/dshd-rootfs-source.tar.xz
           DSHD_KEYSTORE: ${{ runner.temp }}/release.jks
           DSHD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DSHD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

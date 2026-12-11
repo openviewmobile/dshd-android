@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Build the DSHD runtime rootfs from an official Ubuntu 24.04 Docker image using
+# the Cortex bootstrap method, instead of extracting a prebuilt rootfs from an APK.
+#
+# Requires Docker with linux/arm64 support (native on Apple Silicon, QEMU on x86).
+# Optional local proxy: DSHD_DOCKER_PROXY=http://host.docker.internal:7897
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${1:-$ROOT/dist/dshd-rootfs-arm64-source.tar.xz}"
+CORTEX_TAG="${CORTEX_TAG:-v1.26.50}"
+NODE_VERSION="${NODE_VERSION:-24.22.2}"
+DSH_VERSION="${DSH_VERSION:-0.2.2-rc.1}"
+NPM_VERSION="${NPM_VERSION:-11.19.1}"
+PNPM_VERSION="${PNPM_VERSION:-10.34.9}"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/dshd-rootfs.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+DOCKER_PLATFORM="${DOCKER_PLATFORM:-linux/arm64}"
+DOCKER_ENV=()
+if [ -n "${DSHD_DOCKER_PROXY:-}" ]; then
+  DOCKER_ENV=(-e "HTTP_PROXY=$DSHD_DOCKER_PROXY" -e "HTTPS_PROXY=$DSHD_DOCKER_PROXY" \
+              -e "http_proxy=$DSHD_DOCKER_PROXY" -e "https_proxy=$DSHD_DOCKER_PROXY")
+fi
+command -v docker >/dev/null || { echo "docker is required" >&2; exit 2; }
+
+echo "== Cortex source ($CORTEX_TAG) =="
+mkdir -p "$TMP/cortex"
+curl -fL --retry 3 --max-time 180 \
+  "https://github.com/ssfuisu/cortex/archive/refs/tags/${CORTEX_TAG}.tar.gz" \
+  | tar -xz -C "$TMP/cortex" --strip-components=1
+
+echo "== Build cortex hook from source =="
+cat > "$TMP/build-hook.sh" <<'HOOK'
+set -euo pipefail
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null
+cd /src/app/src/main/cpp
+gcc -std=gnu11 -shared -fPIC -O3 -fno-delete-null-pointer-checks \
+  -Wall -Wno-nonnull-compare -Wl,-z,max-page-size=16384 \
+  -Wl,-Bsymbolic-functions -o /out/libcortex-hook.so \
+  cortex-hook.c -ldl
+HOOK
+docker run --rm --platform "$DOCKER_PLATFORM" "${DOCKER_ENV[@]}" \
+  -v "$TMP/cortex:/src:ro" -v "$TMP:/out" \
+  ubuntu:24.04 bash /out/build-hook.sh
+
+echo "== Prepare Cortex-style overlay =="
+OV="$TMP/overlay"
+mkdir -p "$OV/etc/apt/apt.conf.d" "$OV/etc/apt/sources.list.d" \
+  "$OV/etc/apt/preferences.d" "$OV/etc/ssl/certs" "$OV/etc/profile.d" \
+  "$OV/etc/gnupg" "$OV/home/.gnupg" "$OV/usr/lib" "$OV/usr/local/bin" \
+  "$OV/home/.dsh/profiles/web" "$OV/home/Documents" "$OV/root/.gnupg"
+cp "$TMP/libcortex-hook.so" "$OV/usr/lib/libcortex-hook.so"
+cat > "$OV/etc/apt/sources.list.d/ubuntu.sources" <<'APT'
+Types: deb
+URIs: http://ports.ubuntu.com/ubuntu-ports/
+Suites: noble noble-updates noble-backports
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: http://ports.ubuntu.com/ubuntu-ports/
+Suites: noble-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+APT
+cat > "$OV/etc/apt/apt.conf.d/01sandbox" <<'APT'
+APT::Sandbox::User "root";
+APT::Sandbox::Seccomp "false";
+Acquire::ForceIPv4 "true";
+Acquire::Connect::AddrConfig "false";
+Acquire::SRV "false";
+Acquire::Languages "none";
+Acquire::GzipIndexes "true";
+Dir::dpkg::cputable "/usr/share/dpkg/cputable";
+Dir::dpkg::tupletable "/usr/share/dpkg/tupletable";
+Dir::dpkg::triplettable "/usr/share/dpkg/triplettable";
+DPkg::Install::Recursive "false";
+Dpkg::Progress-Fancy "false";
+APT::Color "false";
+Dpkg::Options {
+   "--force-confdef";
+   "--force-confold";
+   "--force-unsafe-io";
+};
+APT
+cat > "$OV/etc/apt/preferences.d/01cortex-pins" <<'PIN'
+Explanation: Pin core glibc and linker packages to prevent upgrading to stock upstream packages that fail Android SECCOMP
+Package: libc6 libc6-dev libc6-dbg
+Pin: release *
+Pin-Priority: -1
+
+Package: libc-bin
+Pin: release *
+Pin-Priority: -1
+
+Package: libc-dev-bin
+Pin: release *
+Pin-Priority: -1
+
+Package: locales
+Pin: release *
+Pin-Priority: -1
+PIN
+cat > "$OV/etc/profile.d/01cortex.sh" <<'PROFILE'
+export DPKG_DEB_THREADS_MAX=1
+export XZ_OPT=-T1
+export XZ_DEFAULTS=-T1
+export TAR_OPTIONS=--no-same-owner
+export DEBIAN_FRONTEND=noninteractive
+export PATH="/opt/node24/bin:/opt/node24/lib/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+export TZDIR=/usr/share/zoneinfo
+if [ -n "$CORTEX_ROOT" ]; then
+  export SSL_CERT_FILE="$CORTEX_ROOT/etc/ssl/certs/ca-certificates.crt"
+  export SSL_CERT_DIR="$CORTEX_ROOT/etc/ssl/certs:/system/etc/security/cacerts"
+  export CURL_CA_BUNDLE="$CORTEX_ROOT/etc/ssl/certs/ca-certificates.crt"
+  export NODE_EXTRA_CA_CERTS="$CORTEX_ROOT/etc/ssl/certs/ca-certificates.crt"
+  export REQUESTS_CA_BUNDLE="$CORTEX_ROOT/etc/ssl/certs/ca-certificates.crt"
+else
+  export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+  export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+fi
+PROFILE
+printf 'root:x:0:0:root:/home:/bin/bash\ncortex:x:1000:1000:Cortex:/home:/bin/bash\n' > "$OV/etc/passwd"
+printf 'root:x:0:\ncortex:x:1000:\n' > "$OV/etc/group"
+printf '127.0.0.1 localhost localhost.localdomain\n::1 localhost ip6-localhost ip6-loopback\n' > "$OV/etc/hosts"
+printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:1 attempts:2 rotate\n' > "$OV/etc/resolv.conf"
+printf 'passwd:         files\ngroup:          files\nshadow:         files\ngshadow:        files\n\nhosts:          files dns\nnetworks:       files\n\nprotocols:      db files\nservices:       db files\nethers:         db files\nrpc:            db files\n' > "$OV/etc/nsswitch.conf"
+printf '#!/bin/sh\necho "$HOME/Documents"\n' > "$OV/usr/local/bin/xdg-user-dir"
+chmod 755 "$OV/usr/local/bin/xdg-user-dir"
+cat > "$OV/home/.dsh/profiles/web/cordis.patch.yml" <<'YAML'
+- id: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: "2026-09-28.1"
+YAML
+cat > "$OV/home/.dsh/profiles/web/package.json" <<'JSON'
+{
+  "name": "dsh-profile-web",
+  "private": true,
+  "dependencies": {},
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app"
+      ]
+    }
+  }
+}
+JSON
+cat > "$OV/home/.dsh/profiles/web/cordis.yml" <<'YAML'
+# dsh profile root — empty entry list; bundles and patches compose the tree.
+[]
+YAML
+cat > "$OV/home/.dsh/profiles/web/pnpm-workspace.yaml" <<'YAML'
+packages:
+  - .
+
+nodeLinker: hoisted
+autoInstallPeers: false
+YAML
+cat > "$OV/home/.npmrc" <<'NPMRC'
+registry=https://registry.npmjs.org
+NPMRC
+
+echo "== Build Ubuntu 24.04 rootfs =="
+CID="$(docker create --platform "$DOCKER_PLATFORM" "${DOCKER_ENV[@]}" \
+  -v "$ROOT:/repo:ro" ubuntu:24.04 sleep 3600)"
+cleanup_cid() { docker rm -f "$CID" >/dev/null 2>&1 || true; }
+trap 'cleanup_cid; rm -rf "$TMP"' EXIT
+docker cp "$OV/." "$CID:/"
+cat > "$TMP/in-container.sh" <<'INNER'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -o Acquire::Retries=3
+apt-get install -y --no-install-recommends \
+  ca-certificates curl xz-utils libstdc++6 openssh-client procps binutils
+apt-get -y upgrade
+curl -fL --retry 3 -o /tmp/node.tar.xz \
+  "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz"
+tar -xJf /tmp/node.tar.xz -C /opt
+rm -rf /opt/node24
+mv /opt/node-v${NODE_VERSION}-linux-arm64 /opt/node24
+ln -sf /opt/node24/bin/node /usr/local/bin/node
+ln -sf /opt/node24/bin/npm /usr/local/bin/npm
+ln -sf /opt/node24/bin/npx /usr/local/bin/npx
+export PATH=/opt/node24/bin:$PATH
+npm install -g --no-audit --no-fund \
+  --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
+  "npm@${NPM_VERSION}" "pnpm@${PNPM_VERSION}" "@deepseek-ai/dsh@${DSH_VERSION}"
+mkdir -p /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge
+cp -a /repo/rootfs/android-bridge-plugin/. \
+  /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge/
+strip --strip-unneeded /opt/node24/bin/node || true
+rm -rf /opt/node24/lib/node_modules/npm/docs /opt/node24/lib/node_modules/npm/man
+rm -rf /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/node-pty/prebuilds/{win32-x64,win32-arm64,darwin-x64,darwin-arm64,linux-x64}
+rm -rf /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/node-pty/third_party/conpty
+rm -rf /root/.npm /tmp/npm-* /var/cache/apt/archives/*.deb /var/lib/apt/lists/* /tmp/node.tar.xz
+apt-get clean
+mkdir -p /home/Documents /home/workspace /home/.dsh
+chmod 755 /home
+INNER
+docker cp "$TMP/in-container.sh" "$CID:/tmp/in-container.sh"
+docker start "$CID" >/dev/null
+docker exec -e NODE_VERSION="$NODE_VERSION" -e NPM_VERSION="$NPM_VERSION" -e PNPM_VERSION="$PNPM_VERSION" -e DSH_VERSION="$DSH_VERSION" "$CID" bash /tmp/in-container.sh
+docker stop "$CID" >/dev/null
+docker export "$CID" > "$TMP/base.tar"
+cleanup_cid
+trap 'rm -rf "$TMP"' EXIT
+
+echo "== Patch Android seccomp/loader =="
+python3 "$ROOT/scripts/cortex/patch-bootstrap-ld.py" "$TMP/base.tar"
+
+echo "== Extract and apply DSHD patches =="
+ROOTFS="$TMP/rootfs"
+mkdir -p "$ROOTFS"
+tar -xf "$TMP/base.tar" -C "$ROOTFS"
+"$ROOT/scripts/patch-rootfs-webview.sh" "$ROOTFS"
+"$ROOT/scripts/patch-rootfs-mobile-css.sh" "$ROOTFS/opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html"
+"$ROOT/scripts/patch-rootfs-appboot.sh" "$ROOTFS"
+"$ROOT/scripts/patch-rootfs-fs-search-paths.sh" "$ROOTFS/opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js"
+"$ROOT/scripts/patch-rootfs-attachment-android.sh" "$ROOTFS"
+"$ROOT/scripts/install-bridge-plugin.sh" "$ROOTFS"
+mkdir -p "$ROOTFS/home/Documents"
+
+echo "== Pack =="
+"$ROOT/scripts/pack-rootfs.sh" "$ROOTFS" "$OUT"
+echo "rootfs=$OUT"

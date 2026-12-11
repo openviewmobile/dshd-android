@@ -17,6 +17,8 @@ case "$OUT" in
   *) echo "output must end in .tar.xz or .tar.gz: $OUT" >&2; exit 2 ;;
 esac
 COPYFILE_DISABLE=1 tar --no-xattrs \
+  --exclude='*/.DS_Store' \
+  --exclude='*/._*' \
   --exclude='./home/.dsh/sessions' \
   --exclude='./home/.dsh/storages' \
   --exclude='./home/.dsh/logs' \

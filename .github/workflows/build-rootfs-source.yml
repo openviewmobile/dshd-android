@@ -1,0 +1,39 @@
+name: Build rootfs from Ubuntu source
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-rootfs-source.yml'
+      - 'scripts/build-rootfs-source.sh'
+      - 'scripts/cortex/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build-rootfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU for arm64 Docker
+        uses: docker/setup-qemu-action@v3
+
+      - name: Build rootfs from Ubuntu 24.04
+        run: |
+          chmod +x scripts/build-rootfs-source.sh
+          scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz
+          sha256sum dist/dshd-rootfs-source.tar.xz > dist/dshd-rootfs-source.tar.xz.sha256
+          cat dist/dshd-rootfs-source.tar.xz.sha256
+
+      - name: Upload rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dshd-rootfs-source-${{ github.sha }}
+          path: |
+            dist/dshd-rootfs-source.tar.xz
+            dist/dshd-rootfs-source.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 14

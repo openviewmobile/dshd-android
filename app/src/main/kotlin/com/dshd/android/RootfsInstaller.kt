@@ -1,5 +1,6 @@
 package com.dshd.android
 
+import android.os.StatFs
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -17,6 +18,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.HashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import org.tukaani.xz.XZInputStream
 
@@ -35,6 +37,28 @@ object RootfsInstaller {
   }
 
   private const val BLOCK = 512
+  private const val MAX_ENTRIES = 300_000
+  private const val MAX_UNCOMPRESSED = 8L * 1024 * 1024 * 1024
+  private val installing = AtomicBoolean(false)
+
+  fun isInstalling(): Boolean = installing.get()
+
+  /** Throws when [directory] has less than [neededBytes] free. */
+  @Suppress("SwallowedException")
+  @Throws(IOException::class)
+  fun requireSpace(directory: File, neededBytes: Long) {
+    val available = try {
+      StatFs(directory.absolutePath).availableBytes
+    } catch (error: Exception) {
+      return
+    }
+    if (available in 0 until neededBytes) {
+      throw IOException(
+        "not enough free space: need at least " + neededBytes / (1024 * 1024) +
+          " MB, only " + available / (1024 * 1024) + " MB available"
+      )
+    }
+  }
 
   fun isReady(rootfs: File): Boolean {
     return File(rootfs, "lib/ld-linux-aarch64.so.1").isFile &&
@@ -47,6 +71,10 @@ object RootfsInstaller {
 
   @Throws(Exception::class)
   fun download(url: String, expectedSha256: String?, destination: File, progress: Progress?) {
+    val expected = expectedSha256?.trim()
+    if (expected == null || !expected.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+      throw IOException("a 64-hex SHA-256 is required before downloading a rootfs")
+    }
     val part = File(destination.parentFile, destination.name + ".part")
     var existing = if (part.isFile) part.length() else 0L
     val connection = URL(url).openConnection() as HttpURLConnection
@@ -63,9 +91,7 @@ object RootfsInstaller {
     } else if (status == 416 && existing > 0) {
       // The partial file may already be complete. Verify it before giving up.
       val digest = sha256(part)
-      if (expectedSha256 != null && expectedSha256.isNotEmpty() &&
-        digest.equals(expectedSha256.trim(), ignoreCase = true)
-      ) {
+      if (digest.equals(expected, ignoreCase = true)) {
         replace(part, destination)
         progress?.onProgress("Download complete ($digest)", 100)
         return
@@ -127,12 +153,10 @@ object RootfsInstaller {
       connection.disconnect()
     }
     val actual = hex(digest.digest())
-    if (expectedSha256 != null && expectedSha256.isNotEmpty() &&
-      !actual.equals(expectedSha256.trim(), ignoreCase = true)
-    ) {
+    if (!actual.equals(expected, ignoreCase = true)) {
       part.delete()
       destination.delete()
-      throw IOException("rootfs SHA-256 mismatch: expected $expectedSha256, got $actual")
+      throw IOException("rootfs SHA-256 mismatch: expected $expected, got $actual")
     }
     replace(part, destination)
     progress?.onProgress("Download complete ($actual)", 100)
@@ -167,6 +191,19 @@ object RootfsInstaller {
 
   @Throws(Exception::class)
   fun install(raw: InputStream, rootfs: File, totalBytes: Long, progress: Progress?) {
+    if (!installing.compareAndSet(false, true)) {
+      throw IOException("another rootfs install is already running")
+    }
+    try {
+      installLocked(raw, rootfs, totalBytes, progress)
+    } finally {
+      installing.set(false)
+    }
+  }
+
+  @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ThrowsCount", "LongMethod")
+  @Throws(Exception::class)
+  private fun installLocked(raw: InputStream, rootfs: File, totalBytes: Long, progress: Progress?) {
     val parent = rootfs.parentFile
     if (parent == null || !parent.isDirectory && !parent.mkdirs()) {
       throw IOException("cannot create $parent")
@@ -177,167 +214,216 @@ object RootfsInstaller {
       parent,
       rootfs.name + ".importing." + System.currentTimeMillis()
     )
+    cleanupStaleImports(parent, rootfs.name)
     if (!temp.mkdirs()) throw IOException("cannot create $temp")
 
-    val counted = CountingInputStream(raw)
-    val buffered = BufferedInputStream(counted, 1 shl 16)
-    val magic = ByteArray(6)
-    buffered.mark(magic.size)
-    val magicLength = buffered.read(magic)
-    buffered.reset()
-    val archive: InputStream
-    if (magicLength >= 2 && (magic[0].toInt() and 0xff) == 0x1f &&
-      (magic[1].toInt() and 0xff) == 0x8b
-    ) {
-      archive = GZIPInputStream(buffered, 1 shl 16)
-    } else if (magicLength == 6 &&
-      (magic[0].toInt() and 0xff) == 0xfd && (magic[1].toInt() and 0xff) == 0x37 &&
-      (magic[2].toInt() and 0xff) == 0x7a && (magic[3].toInt() and 0xff) == 0x58 &&
-      (magic[4].toInt() and 0xff) == 0x5a && (magic[5].toInt() and 0xff) == 0x00
-    ) {
-      archive = XZInputStream(buffered)
-    } else {
-      archive = buffered
-    }
-
-    var entries = 0
-    var lastPercent = -1
+    var completed = false
     try {
-      val header = ByteArray(BLOCK)
-      var longName: String? = null
-      var longLink: String? = null
-      val pax = HashMap<String, String>()
+      val counted = CountingInputStream(raw)
+      val buffered = BufferedInputStream(counted, 1 shl 16)
+      val magic = ByteArray(6)
+      buffered.mark(magic.size)
+      val magicLength = buffered.read(magic)
+      buffered.reset()
+      val archive: InputStream
+      if (magicLength >= 2 && (magic[0].toInt() and 0xff) == 0x1f &&
+        (magic[1].toInt() and 0xff) == 0x8b
+      ) {
+        archive = GZIPInputStream(buffered, 1 shl 16)
+      } else if (magicLength == 6 &&
+        (magic[0].toInt() and 0xff) == 0xfd && (magic[1].toInt() and 0xff) == 0x37 &&
+        (magic[2].toInt() and 0xff) == 0x7a && (magic[3].toInt() and 0xff) == 0x58 &&
+        (magic[4].toInt() and 0xff) == 0x5a && (magic[5].toInt() and 0xff) == 0x00
+      ) {
+        archive = XZInputStream(buffered)
+      } else {
+        archive = buffered
+      }
 
-      while (readBlock(archive, header)) {
-        if (isZero(header)) {
-          // A zero block ends the archive. Some writers append another block.
-          break
-        }
-        val type = (header[156].toInt() and 0xff).toChar()
-        val size = parseNumber(header, 124, 12)
-        var name = readString(header, 0, 100)
-        val prefix = readString(header, 345, 155)
-        if (prefix.isNotEmpty()) name = "$prefix/$name"
-        var link = readString(header, 157, 100)
-        val mode = parseNumber(header, 100, 8).toInt()
+      var entries = 0
+      var uncompressed = 0L
+      var lastPercent = -1
+      val symlinks = HashSet<String>()
+      try {
+        val header = ByteArray(BLOCK)
+        var longName: String? = null
+        var longLink: String? = null
+        val pax = HashMap<String, String>()
 
-        if (type == 'x' || type == 'g') {
-          if (size > 1024 * 1024) throw IOException("oversized pax header")
-          parsePax(readBody(archive, size), pax)
-          continue
-        }
-        if (type == 'L') {
-          if (size > 1024 * 1024) throw IOException("oversized long name")
-          longName = String(readBody(archive, size), StandardCharsets.UTF_8).trim()
-          continue
-        }
-        if (type == 'K') {
-          if (size > 1024 * 1024) throw IOException("oversized long link")
-          longLink = String(readBody(archive, size), StandardCharsets.UTF_8).trim()
-          continue
-        }
-
-        pax["path"]?.let { name = it }
-        pax["linkpath"]?.let { link = it }
-        longName?.let { name = it }
-        longLink?.let { link = it }
-        longName = null
-        longLink = null
-        pax.clear()
-
-        val target = safeTarget(temp, name)
-        if (target == null) continue
-        val targetParent = target.parentFile
-        if (targetParent != null && !targetParent.isDirectory && !targetParent.mkdirs()) {
-          throw IOException("cannot create $targetParent")
-        }
-
-        when (type) {
-          '5' -> {
-            if (!target.isDirectory && !target.mkdirs()) {
-              throw IOException("cannot create directory $target")
-            }
-            chmod(target, mode)
-            skipFully(archive, size + padding(size))
+        while (readBlock(archive, header)) {
+          if (isZero(header)) {
+            // A zero block ends the archive. Some writers append another block.
+            break
           }
-          '2' -> {
-            deleteIfExists(target)
-            try {
-              Os.symlink(link, target.absolutePath)
-            } catch (error: ErrnoException) {
-              throw IOException("symlink $name -> $link", error)
-            }
-            skipFully(archive, size + padding(size))
+          val type = (header[156].toInt() and 0xff).toChar()
+          val size = parseNumber(header, 124, 12)
+          var name = readString(header, 0, 100)
+          val prefix = readString(header, 345, 155)
+          if (prefix.isNotEmpty()) name = "$prefix/$name"
+          var link = readString(header, 157, 100)
+          val mode = parseNumber(header, 100, 8).toInt()
+
+          if (type == 'x' || type == 'g') {
+            if (size > 1024 * 1024) throw IOException("oversized pax header")
+            parsePax(readBody(archive, size), pax)
+            continue
           }
-          '1' -> {
-            deleteIfExists(target)
-            val hardlinkSource = safeTarget(temp, link)
-            if (hardlinkSource == null) throw IOException("invalid hardlink $name")
-            try {
-              Os.link(hardlinkSource.absolutePath, target.absolutePath)
-            } catch (error: Exception) {
-              // Fall back to a copy if the platform/filesystem rejects hard links.
-              if (!hardlinkSource.isFile) throw IOException("hardlink $name", error)
-              copyFile(hardlinkSource, target)
+          if (type == 'L') {
+            if (size > 1024 * 1024) throw IOException("oversized long name")
+            longName = tarText(readBody(archive, size))
+            continue
+          }
+          if (type == 'K') {
+            if (size > 1024 * 1024) throw IOException("oversized long link")
+            longLink = tarText(readBody(archive, size))
+            continue
+          }
+
+          pax["path"]?.let { name = it }
+          pax["linkpath"]?.let { link = it }
+          longName?.let { name = it }
+          longLink?.let { link = it }
+          longName = null
+          longLink = null
+          pax.clear()
+
+          val relative = RootfsEntryPath.normalize(name) ?: continue
+          if (RootfsEntryPath.hasSymlinkAncestor(symlinks, relative)) {
+            throw IOException("refusing to write through symlink: $name")
+          }
+          if (entries >= MAX_ENTRIES) throw IOException("archive has too many entries")
+          if (size > 0) {
+            if (size > MAX_UNCOMPRESSED - uncompressed) {
+              throw IOException("archive expands beyond the size limit")
+            }
+            uncompressed += size
+          }
+          val target = File(temp, relative)
+          val targetParent = target.parentFile
+          if (targetParent != null && !targetParent.isDirectory && !targetParent.mkdirs()) {
+            throw IOException("cannot create $targetParent")
+          }
+
+          when (type) {
+            '5' -> {
+              if (!target.isDirectory && !target.mkdirs()) {
+                throw IOException("cannot create directory $target")
+              }
+              chmod(target, mode)
+              skipFully(archive, size + padding(size))
+            }
+            '2' -> {
+              if (!RootfsEntryPath.safeLink(relative, link)) {
+                throw IOException("unsafe symlink target: $name -> $link")
+              }
+              deleteIfExists(target)
+              try {
+                Os.symlink(link, target.absolutePath)
+              } catch (error: ErrnoException) {
+                throw IOException("symlink $name -> $link", error)
+              }
+              symlinks.add(relative)
+              skipFully(archive, size + padding(size))
+            }
+            '1' -> {
+              deleteIfExists(target)
+              val hardlinkSource = safeTarget(temp, link)
+              if (hardlinkSource == null) throw IOException("invalid hardlink $name")
+              if (!isRegularFile(hardlinkSource)) {
+                throw IOException("hardlink source is not a regular file: $name -> $link")
+              }
+              try {
+                Os.link(hardlinkSource.absolutePath, target.absolutePath)
+              } catch (error: Exception) {
+                // Fall back to a copy if the platform/filesystem rejects hard links.
+                if (!hardlinkSource.isFile) throw IOException("hardlink $name", error)
+                copyFile(hardlinkSource, target)
+                chmod(target, mode)
+              }
+              skipFully(archive, size + padding(size))
+            }
+            '0', '\u0000', '7' -> {
+              deleteIfExists(target)
+              FileOutputStream(target).use { output ->
+                copyBody(archive, size, output)
+              }
               chmod(target, mode)
             }
-            skipFully(archive, size + padding(size))
-          }
-          '0', '\u0000', '7' -> {
-            deleteIfExists(target)
-            FileOutputStream(target).use { output ->
-              copyBody(archive, size, output)
+            else -> {
+              // Character/block devices and FIFOs do not belong in an app rootfs.
+              skipFully(archive, size + padding(size))
             }
-            chmod(target, mode)
           }
-          else -> {
-            // Character/block devices and FIFOs do not belong in an app rootfs.
-            skipFully(archive, size + padding(size))
-          }
-        }
 
-        entries++
-        val percent = if (totalBytes > 0) {
-          Math.min(99L, counted.count * 100 / totalBytes).toInt()
-        } else {
-          -1
+          entries++
+          val percent = if (totalBytes > 0) {
+            Math.min(99L, counted.count * 100 / totalBytes).toInt()
+          } else {
+            -1
+          }
+          if (progress != null && (entries % 250 == 0 || percent != lastPercent)) {
+            lastPercent = percent
+            progress.onProgress(
+              if (percent >= 0) {
+                "Unpacking runtime… $percent%"
+              } else {
+                "Importing rootfs… $entries entries"
+              },
+              percent
+            )
+          }
         }
-        if (progress != null && (entries % 250 == 0 || percent != lastPercent)) {
-          lastPercent = percent
-          progress.onProgress(
-            if (percent >= 0) {
-              "Unpacking runtime… $percent%"
-            } else {
-              "Importing rootfs… $entries entries"
-            },
-            percent
-          )
-        }
+      } finally {
+        archive.close()
       }
+
+      progress?.onProgress("Finalizing rootfs…", 99)
+      // A unique trash name avoids a stale rootfs.old directory blocking the
+      // rename. Never fall back to deleting an existing rootfs in place: if the
+      // rename fails, keep the old tree intact and report the failure.
+      val old = File(parent, rootfs.name + ".old." + System.currentTimeMillis())
+      if (rootfs.exists() && !rootfs.renameTo(old)) {
+        throw IOException("cannot move existing rootfs to $old")
+      }
+      if (!temp.renameTo(rootfs)) {
+        // Roll back so a failed replacement does not leave the app without a rootfs.
+        if (old.exists() && !old.renameTo(rootfs)) {
+          throw IOException("cannot install $temp and cannot restore $old")
+        }
+        throw IOException("cannot move $temp to $rootfs")
+      }
+      if (!isReady(rootfs)) {
+        deleteTree(rootfs)
+        if (old.exists()) {
+          if (!old.renameTo(rootfs)) {
+            throw IOException("archive is not usable and the previous rootfs could not be restored")
+          }
+          throw IOException("archive did not produce a usable rootfs; previous rootfs restored")
+        }
+        throw IOException("archive did not produce a usable rootfs")
+      }
+      deleteTree(old)
+      completed = true
+      progress?.onProgress("Rootfs ready", 100)
     } finally {
-      archive.close()
+      if (!completed) deleteTree(temp)
     }
+  }
 
-    progress?.onProgress("Finalizing rootfs…", 99)
-    // A unique trash name avoids a stale rootfs.old directory blocking the
-    // rename. Never fall back to deleting an existing rootfs in place: if the
-    // rename fails, keep the old tree intact and report the failure.
-    val old = File(parent, rootfs.name + ".old." + System.currentTimeMillis())
-    if (rootfs.exists() && !rootfs.renameTo(old)) {
-      throw IOException("cannot move existing rootfs to $old")
+  /** Removes staging trees left behind by a killed import. */
+  private fun cleanupStaleImports(parent: File, name: String) {
+    val children = parent.listFiles() ?: return
+    for (child in children) {
+      if (child.name.startsWith(name + ".importing.")) deleteTree(child)
     }
-    if (!temp.renameTo(rootfs)) {
-      // Roll back so a failed replacement does not leave the app without a rootfs.
-      if (old.exists() && !old.renameTo(rootfs)) {
-        throw IOException("cannot install $temp and cannot restore $old")
-      }
-      throw IOException("cannot move $temp to $rootfs")
+  }
+
+  private fun isRegularFile(file: File): Boolean {
+    return try {
+      OsConstants.S_ISREG(Os.lstat(file.absolutePath).st_mode)
+    } catch (ignored: ErrnoException) {
+      false
     }
-    if (!isReady(rootfs)) {
-      throw IOException("archive did not produce a usable rootfs")
-    }
-    deleteTree(old)
-    progress?.onProgress("Rootfs ready", 100)
   }
 
   private class CountingInputStream(input: InputStream) : FilterInputStream(input) {
@@ -396,13 +482,7 @@ object RootfsInstaller {
   }
 
   private fun safeTarget(root: File, name: String): File? {
-    var normalized = name.replace('\\', '/')
-    while (normalized.startsWith("./")) normalized = normalized.substring(2)
-    if (normalized.isEmpty() || normalized == "." || normalized.startsWith("/") ||
-      normalized.contains("../") || normalized.endsWith("/..")
-    ) {
-      return null
-    }
+    val normalized = RootfsEntryPath.normalize(name) ?: return null
     return File(root, normalized)
   }
 
@@ -463,6 +543,13 @@ object RootfsInstaller {
   private fun isZero(block: ByteArray): Boolean {
     for (value in block) if (value != 0.toByte()) return false
     return true
+  }
+
+  private fun tarText(bytes: ByteArray): String {
+    val end = bytes.indexOf(0)
+    val text = if (end >= 0) String(bytes, 0, end, StandardCharsets.UTF_8) else
+      String(bytes, StandardCharsets.UTF_8)
+    return text.trim()
   }
 
   private fun readString(block: ByteArray, offset: Int, length: Int): String {

@@ -3,6 +3,7 @@ package com.dshd.android
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -20,8 +21,22 @@ object ProviderSecretStore {
   private const val FILE = "provider-key.enc"
   private const val VERSION: Byte = 1
 
+  /**
+   * True only when the stored secret can actually be decrypted. A Keystore
+   * entry can disappear (restore to a new device, key invalidation), and a file
+   * that merely exists would otherwise trap the app on a provider that can
+   * never start. A broken payload is deleted so the UI falls back to the form.
+   */
+  @Suppress("TooGenericExceptionCaught", "SwallowedException")
   fun has(context: Context): Boolean {
-    return File(context.filesDir, FILE).isFile
+    if (!File(context.filesDir, FILE).isFile) return false
+    return try {
+      load(context).isNotEmpty()
+    } catch (error: Exception) {
+      Log.w("dshd", "stored provider key is unusable; asking for a new key", error)
+      File(context.filesDir, FILE).delete()
+      false
+    }
   }
 
   @Throws(Exception::class)

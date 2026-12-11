@@ -13,6 +13,12 @@
     <script>
 
 if (!Promise.try) Promise.try = function (fn) { var args = Array.prototype.slice.call(arguments, 1); return new Promise(function (resolve) { resolve(fn.apply(null, args)); }); };
+if (!Promise.withResolvers) Promise.withResolvers = function () { var resolve, reject; var promise = new Promise(function (res, rej) { resolve = res; reject = rej; }); return { promise: promise, resolve: resolve, reject: reject }; };
+if (!Object.hasOwn) Object.hasOwn = function (object, key) { return Object.prototype.hasOwnProperty.call(object, key); };
+if (!Array.prototype.findLast) Object.defineProperty(Array.prototype, "findLast", { configurable: true, writable: true, value: function (fn, thisArg) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(thisArg, this[i], i, this)) return this[i]; } return void 0; } });
+if (!Array.prototype.findLastIndex) Object.defineProperty(Array.prototype, "findLastIndex", { configurable: true, writable: true, value: function (fn, thisArg) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(thisArg, this[i], i, this)) return i; } return -1; } });
+if (!AbortSignal.any) AbortSignal.any = function (signals) { var controller = new AbortController(); function abort(event) { controller.abort(event.target && event.target.reason); } for (var i = 0; i < signals.length; i++) { var signal = signals[i]; if (signal.aborted) { controller.abort(signal.reason); break; } signal.addEventListener("abort", abort); } return controller.signal; };
+if (!AbortSignal.timeout) AbortSignal.timeout = function (ms) { var controller = new AbortController(); setTimeout(function () { controller.abort(new DOMException("The operation timed out.", "TimeoutError")); }, ms); return controller.signal; };
 if (!RegExp.escape) RegExp.escape = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
 if (typeof globalThis.Iterator === 'undefined') { globalThis.Iterator = function Iterator() {}; globalThis.Iterator.prototype[Symbol.iterator] = function () { return this; }; }
 if (!Uint8Array.fromBase64) Uint8Array.fromBase64 = function (s) { var b = atob(s); var a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };

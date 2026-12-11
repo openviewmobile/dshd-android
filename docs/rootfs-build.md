@@ -4,17 +4,17 @@
 当前不可完全复现的部分。
 
 > 当前实现：`scripts/build-rootfs-source.sh` 使用 Cortex 的构建方法，从官方
-> `ubuntu:24.04` arm64 Docker 镜像生成基础 rootfs，再安装 Node 24、dsh 和
+> `ubuntu:26.04` arm64 Docker 镜像生成基础 rootfs，再安装 Node 24、dsh 和
 > Android 补丁。**不再从 Cortex APK 或旧 DSHD APK 中提取 rootfs。**
 >
-> 基础 Ubuntu 镜像本身仍来自 Docker Hub；仓库固定了 Cortex、Node、dsh 版本，
+> 基础 Ubuntu 镜像本身仍来自 Docker Hub；仓库固定了 Cortex 1.30.2、Node、dsh 版本，
 > 但 Ubuntu apt 包版本仍受构建日期影响。
 
 ## 1. 总览
 
 ```text
 Cortex APK（Apache-2.0）
-  └─ Ubuntu 24.04 arm64 glibc rootfs
+  └─ Ubuntu 26.04 arm64 glibc rootfs
        │  复制到测试机 /data/data/com.dshd.android/files/rootfs
        ▼
 Node 24 + npm/pnpm + @deepseek-ai/dsh + Android bridge
@@ -32,11 +32,11 @@ APK assets/rootfs.tar.xz（xz 原样存储，不再二次压缩）
 App 私有 files/rootfs
 ```
 
-## 2. 基础镜像：从 ubuntu:24.04 构建
+## 2. 基础镜像：从 ubuntu:26.04 构建
 
-- 来源：官方 Docker 镜像 `ubuntu:24.04`（`linux/arm64`），按 Cortex v1.26.50
+- 来源：官方 Docker 镜像 `ubuntu:26.04`（`linux/arm64`），按 Cortex v1.30.2
   的构建方法生成；不是从 Cortex APK 提取。
-- 用户态：Ubuntu 24.04 arm64，glibc 2.39。
+- 用户态：Ubuntu 26.04 arm64，glibc 2.43。
 - 运行机制：Cortex 的 `libcortex-hook.so` 把 `/usr`、`/etc`、`/home` 等逻辑路径
   重定向到 App 私有目录；glibc ELF 直接在 Android 内核上运行，不使用 PRoot/VM。
 - targetSdk 28 是刻意的：允许从 App 私有目录执行 glibc loader 和 Node。
@@ -44,18 +44,18 @@ App 私有 files/rootfs
   `docs/third-party.md`。
 
 当前由 `scripts/build-rootfs-source.sh` 自动执行：
-`ubuntu:24.04` 容器 → 复制 Cortex 风格 overlay/hook → `apt-get update/upgrade`
+`ubuntu:26.04` 容器 → 复制 Cortex 风格 overlay/hook → `apt-get update/upgrade`
 → 安装 Node/dsh → `docker export` → Cortex linker patch → DSHD 补丁 → xz。
 
 
 ## 2.1 Cortex 基础 rootfs 的上游构建方式
 
-DSHD 的 base 来自 **Cortex v1.26.50**（Ubuntu 24.04 LTS / glibc 2.39）。
+DSHD 的 base 来自 **Cortex v1.30.2**（Ubuntu 26.04 LTS / glibc 2.43）。
 Cortex 不是用 `debootstrap` 手搓一个最小系统，而是在 GitHub Actions 里用
 **官方 Ubuntu Docker 镜像 + 多架构 QEMU + 额外 overlay** 生成 bootstrap：
 
 ```text
-ubuntu:24.04 (linux/arm64, linux/arm/v7)
+ubuntu:26.04 (linux/arm64, linux/arm/v7)
   + extra-rootfs overlay
   + libcortex-hook.so
   → apt-get update / upgrade
@@ -76,7 +76,7 @@ Cortex 先交叉编译两个 `libcortex-hook`：
 
 hook 是 ELF 的 `LD_PRELOAD` 库，负责把 `/usr`、`/etc`、`/home` 等逻辑路径
 重定向到 App 私有目录。CI 会检查 16 KB page alignment 和 glibc 版本上限
-（v1.26.50 是 `<= 2.39`）。
+（v1.30.2 是 `<= 2.43`）。
 
 ### 2.1.2 准备 extra-rootfs overlay
 
@@ -103,11 +103,11 @@ libc 包不能被升级。
 
 ### 2.1.3 在官方 Ubuntu 容器里更新
 
-核心命令对应 v1.26.50 的 workflow：
+核心命令对应 v1.30.2 的 workflow：
 
 ```bash
-docker pull --platform linux/arm64 ubuntu:24.04
-CID=$(docker create --platform linux/arm64 ubuntu:24.04 sleep 1800)
+docker pull --platform linux/arm64 ubuntu:26.04
+CID=$(docker create --platform linux/arm64 ubuntu:26.04 sleep 1800)
 
 docker cp libcortex-hook-arm64.so "$CID":/usr/lib/libcortex-hook.so
 docker cp extra-rootfs/. "$CID":/
@@ -171,27 +171,27 @@ Cortex App 首次启动时由 `BootstrapManager` 从 `assets/bootstrap-arm64.tar
 
 ### 2.1.6 版本差异与可复现性
 
-- DSHD 使用的是 **Cortex v1.26.50** 的 Ubuntu 24.04 rootfs；
+- DSHD 使用的是 **Cortex v1.30.2** 的 Ubuntu 26.04 rootfs；
 - Cortex 当前 main 已切到 **Ubuntu 26.04 LTS / glibc 2.43**，构建流程类似，
   但基础镜像、包版本和 pin 规则已经变化；
-- 上游只用 `ubuntu:24.04` 标签，没有 pin 到 image digest；
+- 上游只用 `ubuntu:26.04` 标签，没有 pin 到 image digest；
 - `apt-get update/upgrade` 的包版本随时间变化，没有 Ubuntu snapshot 日期；
 - 因此即使同一份 workflow，不同日期构建出的 rootfs 也可能不同。
 
 这也是为什么 DSHD 记录的是 **具体 rootfs 归档 SHA-256**，而不是一句
-“Ubuntu 24.04”。
+“Ubuntu 26.04”。
 
 上游参考：
 
 - Cortex 仓库：<https://github.com/ssfuisu/cortex>
-- v1.26.50 workflow：  
-  <https://github.com/ssfuisu/cortex/blob/v1.26.50/.github/workflows/build-release.yml>
+- v1.30.2 workflow：  
+  <https://github.com/ssfuisu/cortex/blob/v1.30.2/.github/workflows/build-release.yml>
 - linker/status patch：  
-  <https://github.com/ssfuisu/cortex/blob/v1.26.50/scripts/patch-bootstrap-ld.py>
+  <https://github.com/ssfuisu/cortex/blob/v1.30.2/scripts/patch-bootstrap-ld.py>
 - extra-rootfs：  
-  <https://github.com/ssfuisu/cortex/blob/v1.26.50/scripts/setup-extra-rootfs.sh>
+  <https://github.com/ssfuisu/cortex/blob/v1.30.2/scripts/setup-extra-rootfs.sh>
 - 启动解包逻辑：  
-  <https://github.com/ssfuisu/cortex/blob/v1.26.50/app/src/main/java/org/cortex/terminal/runtime/BootstrapManager.kt>
+  <https://github.com/ssfuisu/cortex/blob/v1.30.2/app/src/main/java/org/cortex/terminal/runtime/BootstrapManager.kt>
 
 ## 3. Runtime Provision（已由脚本自动执行）
 
@@ -342,7 +342,7 @@ unzip -p dshd-android-release.apk assets/rootfs.tar.xz > ...-sanitized.tar.xz
 
 | 阶段 | 仓库可复现 | 说明 |
 | --- | --- | --- |
-| Cortex 基础 rootfs 获取 | 是（依赖 Docker tag） | `scripts/build-rootfs-source.sh`，从 `ubuntu:24.04` 生成 |
+| Cortex 基础 rootfs 获取 | 是（依赖 Docker tag） | `scripts/build-rootfs-source.sh`，从 `ubuntu:26.04` 生成 |
 | Node/dsh 安装 | 是（版本固定） | 脚本安装 Node 24.22.2、npm/pnpm、dsh 0.2.2-rc.1 |
 | 兼容补丁 | 是 | 脚本齐全，依赖已安装的 dsh 目录 |
 | strip/裁剪 | 是 | `slim-rootfs.sh` |
@@ -352,7 +352,7 @@ unzip -p dshd-android-release.apk assets/rootfs.tar.xz > ...-sanitized.tar.xz
 
 如果要做到真正“一键从零重建”，下一步应补：
 
-1. 把 `ubuntu:24.04` 固定到 image digest，避免 tag 漂移；
+1. 把 `ubuntu:26.04` 固定到 image digest，避免 tag 漂移；
 2. 固定 Ubuntu snapshot/apt 包版本；
 3. 把全部补丁串成幂等 pipeline；
 4. 用固定 owner/time 的确定性 tar，并生成 SBOM；

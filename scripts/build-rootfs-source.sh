@@ -7,7 +7,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$ROOT/dist/dshd-rootfs-arm64-source.tar.xz}"
-CORTEX_TAG="${CORTEX_TAG:-v1.26.50}"
+CORTEX_TAG="${CORTEX_TAG:-v1.30.2}"
+UBUNTU_VERSION="${UBUNTU_VERSION:-26.04}"
+UBUNTU_SUITE="${UBUNTU_SUITE:-resolute}"
 NODE_VERSION="${NODE_VERSION:-24.22.2}"
 DSH_VERSION="${DSH_VERSION:-0.2.2-rc.1}"
 NPM_VERSION="${NPM_VERSION:-11.19.1}"
@@ -15,6 +17,12 @@ PNPM_VERSION="${PNPM_VERSION:-10.34.9}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/dshd-rootfs.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 DOCKER_PLATFORM="${DOCKER_PLATFORM:-linux/arm64}"
+HOOK_IMAGE="${HOOK_IMAGE:-docker.m.daocloud.io/library/ubuntu:24.04}"
+UBUNTU_IMAGE="${UBUNTU_IMAGE:-docker.m.daocloud.io/library/ubuntu:${UBUNTU_VERSION}}"
+UBUNTU_MIRROR="${UBUNTU_MIRROR:-http://mirrors.ustc.edu.cn/ubuntu-ports}"
+HOOK_SUITE="${HOOK_SUITE:-noble}"
+NODE_MIRROR="${NODE_MIRROR:-https://npmmirror.com/mirrors/node}"
+NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
 DOCKER_ENV=()
 if [ -n "${DSHD_DOCKER_PROXY:-}" ]; then
   DOCKER_ENV=(-e "HTTP_PROXY=$DSHD_DOCKER_PROXY" -e "HTTPS_PROXY=$DSHD_DOCKER_PROXY" \
@@ -22,26 +30,39 @@ if [ -n "${DSHD_DOCKER_PROXY:-}" ]; then
 fi
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 2; }
 
-echo "== Cortex source ($CORTEX_TAG) =="
-mkdir -p "$TMP/cortex"
-curl -fL --retry 3 --max-time 180 \
-  "https://github.com/ssfuisu/cortex/archive/refs/tags/${CORTEX_TAG}.tar.gz" \
-  | tar -xz -C "$TMP/cortex" --strip-components=1
-
-echo "== Build cortex hook from source =="
-cat > "$TMP/build-hook.sh" <<'HOOK'
+echo "== Cortex hook =="
+if [ -n "${HOOK_LIB:-}" ]; then
+  cp "$HOOK_LIB" "$TMP/libcortex-hook.so"
+  echo "Using prebuilt hook: $HOOK_LIB"
+else
+  if [ -n "${CORTEX_SOURCE_DIR:-}" ]; then
+    cp -a "$CORTEX_SOURCE_DIR/." "$TMP/cortex"
+  else
+    # Sparse clone: only the C hook sources are needed; full tarballs include large docs.
+    git clone --depth 1 --branch "$CORTEX_TAG" --filter=blob:none --sparse \
+      https://github.com/ssfuisu/cortex "$TMP/cortex"
+    git -C "$TMP/cortex" sparse-checkout set app/src/main/cpp
+  fi
+  cat > "$TMP/build-hook.sh" <<'HOOK'
 set -euo pipefail
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null
+mkdir -p /etc/apt/sources.list.d
+printf 'Types: deb\nURIs: %s/\nSuites: %s %s-updates %s-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' "$UBUNTU_MIRROR" "$HOOK_SUITE" "$HOOK_SUITE" "$HOOK_SUITE" > /etc/apt/sources.list.d/ubuntu.sources
+for i in 1 2 3 4 5; do
+  apt-get update -qq -o Acquire::Retries=10 &&
+    apt-get install -y -qq --no-install-recommends -o Acquire::Retries=10 gcc libc6-dev >/dev/null && break
+  sleep 2
+done
 cd /src/app/src/main/cpp
 gcc -std=gnu11 -shared -fPIC -O3 -fno-delete-null-pointer-checks \
   -Wall -Wno-nonnull-compare -Wl,-z,max-page-size=16384 \
   -Wl,-Bsymbolic-functions -o /out/libcortex-hook.so \
   cortex-hook.c -ldl
 HOOK
-docker run --rm --platform "$DOCKER_PLATFORM" "${DOCKER_ENV[@]}" \
-  -v "$TMP/cortex:/src:ro" -v "$TMP:/out" \
-  ubuntu:24.04 bash /out/build-hook.sh
+  docker run --rm --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
+    -e UBUNTU_MIRROR="$UBUNTU_MIRROR" -e HOOK_SUITE="$HOOK_SUITE" \
+    -v "$TMP/cortex:/src:ro" -v "$TMP:/out" \
+    "${HOOK_IMAGE}" bash /out/build-hook.sh
+fi
 
 echo "== Prepare Cortex-style overlay =="
 OV="$TMP/overlay"
@@ -52,17 +73,18 @@ mkdir -p "$OV/etc/apt/apt.conf.d" "$OV/etc/apt/sources.list.d" \
 cp "$TMP/libcortex-hook.so" "$OV/usr/lib/libcortex-hook.so"
 cat > "$OV/etc/apt/sources.list.d/ubuntu.sources" <<'APT'
 Types: deb
-URIs: http://ports.ubuntu.com/ubuntu-ports/
-Suites: noble noble-updates noble-backports
+URIs: __UBUNTU_MIRROR__/
+Suites: __UBUNTU_SUITE__ __UBUNTU_SUITE__-updates __UBUNTU_SUITE__-backports
 Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
 Types: deb
-URIs: http://ports.ubuntu.com/ubuntu-ports/
-Suites: noble-security
+URIs: __UBUNTU_MIRROR__/
+Suites: __UBUNTU_SUITE__-security
 Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 APT
+perl -pi -e "s/__UBUNTU_SUITE__/${UBUNTU_SUITE}/g; s#__UBUNTU_MIRROR__#${UBUNTU_MIRROR}#g" "$OV/etc/apt/sources.list.d/ubuntu.sources"
 cat > "$OV/etc/apt/apt.conf.d/01sandbox" <<'APT'
 APT::Sandbox::User "root";
 APT::Sandbox::Seccomp "false";
@@ -159,12 +181,13 @@ nodeLinker: hoisted
 autoInstallPeers: false
 YAML
 cat > "$OV/home/.npmrc" <<'NPMRC'
-registry=https://registry.npmjs.org
+registry=__NPM_REGISTRY__
 NPMRC
+sed -i.bak "s#__NPM_REGISTRY__#${NPM_REGISTRY}#g" "$OV/home/.npmrc" && rm -f "$OV/home/.npmrc.bak"
 
-echo "== Build Ubuntu 24.04 rootfs =="
-CID="$(docker create --platform "$DOCKER_PLATFORM" "${DOCKER_ENV[@]}" \
-  -v "$ROOT:/repo:ro" ubuntu:24.04 sleep 3600)"
+echo "== Build Ubuntu $UBUNTU_VERSION rootfs =="
+CID="$(docker create --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
+  -v "$ROOT:/repo:ro" ubuntu:${UBUNTU_VERSION} sleep 3600)"
 cleanup_cid() { docker rm -f "$CID" >/dev/null 2>&1 || true; }
 trap 'cleanup_cid; rm -rf "$TMP"' EXIT
 docker cp "$OV/." "$CID:/"
@@ -172,11 +195,16 @@ cat > "$TMP/in-container.sh" <<'INNER'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -o Acquire::Retries=3
+if [ "$UBUNTU_VERSION" = "26.04" ]; then
+  # Ubuntu 26.04 defaults to rust-coreutils; use GNU coreutils on Android/ARMv8.
+  apt-get -y --allow-remove-essential --no-install-recommends install coreutils-from-gnu coreutils coreutils-from-uutils- || true
+  apt-get -y --allow-remove-essential purge rust-coreutils || true
+fi
 apt-get install -y --no-install-recommends \
   ca-certificates curl xz-utils libstdc++6 openssh-client procps binutils
 apt-get -y upgrade
 curl -fL --retry 3 -o /tmp/node.tar.xz \
-  "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz"
+  "${NODE_MIRROR}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz"
 tar -xJf /tmp/node.tar.xz -C /opt
 rm -rf /opt/node24
 mv /opt/node-v${NODE_VERSION}-linux-arm64 /opt/node24
@@ -184,7 +212,8 @@ ln -sf /opt/node24/bin/node /usr/local/bin/node
 ln -sf /opt/node24/bin/npm /usr/local/bin/npm
 ln -sf /opt/node24/bin/npx /usr/local/bin/npx
 export PATH=/opt/node24/bin:$PATH
-npm install -g --no-audit --no-fund \
+npm config set registry "$NPM_REGISTRY"
+npm install -g --no-audit --no-fund --registry "$NPM_REGISTRY" \
   --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
   "npm@${NPM_VERSION}" "pnpm@${PNPM_VERSION}" "@deepseek-ai/dsh@${DSH_VERSION}"
 mkdir -p /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge
@@ -201,7 +230,7 @@ chmod 755 /home
 INNER
 docker cp "$TMP/in-container.sh" "$CID:/tmp/in-container.sh"
 docker start "$CID" >/dev/null
-docker exec -e NODE_VERSION="$NODE_VERSION" -e NPM_VERSION="$NPM_VERSION" -e PNPM_VERSION="$PNPM_VERSION" -e DSH_VERSION="$DSH_VERSION" "$CID" bash /tmp/in-container.sh
+docker exec -e UBUNTU_VERSION="$UBUNTU_VERSION" -e NODE_VERSION="$NODE_VERSION" -e NPM_VERSION="$NPM_VERSION" -e PNPM_VERSION="$PNPM_VERSION" -e DSH_VERSION="$DSH_VERSION" -e NODE_MIRROR="$NODE_MIRROR" -e NPM_REGISTRY="$NPM_REGISTRY" -e UBUNTU_MIRROR="$UBUNTU_MIRROR" "$CID" bash /tmp/in-container.sh
 docker stop "$CID" >/dev/null
 docker export "$CID" > "$TMP/base.tar"
 cleanup_cid

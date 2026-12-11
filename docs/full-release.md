@@ -1,7 +1,7 @@
 # Full embedded-rootfs APK release
 
 The normal `Android APK` workflow builds a **lite debug APK** for every push.
-`Full APK release` builds the rootfs from the official Ubuntu 24.04 Docker
+`Full APK release` builds the rootfs from the official Ubuntu 26.04 Docker
 image, embeds it, signs the APK, and attaches it to a GitHub Release.
 **No local APK is uploaded and no prebuilt rootfs is downloaded.**
 
@@ -16,14 +16,14 @@ Repository secrets:
 
 GitHub-hosted runners must provide Docker and QEMU (the workflow installs QEMU).
 The rootfs build uses `scripts/build-rootfs-source.sh`, which pins Cortex
-v1.26.50, Node 24.22.2, npm 11.19.1, pnpm 10.34.9 and dsh 0.2.2-rc.1.
+v1.30.2, Ubuntu 26.04, Node 24.22.2, npm 11.19.1, pnpm 10.34.9 and dsh 0.2.2-rc.1.
 
 ## Run
 
 From GitHub: **Actions → Full APK release → Run workflow**. Enter the release
 tag (for example `v0.3.4`). The workflow:
 
-1. builds `dist/dshd-rootfs-source.tar.xz` from `ubuntu:24.04` using the Cortex
+1. builds `dist/dshd-rootfs-source.tar.xz` from `ubuntu:26.04` using the Cortex
    overlay, hook, linker patches and DSHD runtime;
 2. decodes the keystore into the runner temp directory;
 3. builds `assembleRelease` with `DSHD_EMBED_ROOTFS` via

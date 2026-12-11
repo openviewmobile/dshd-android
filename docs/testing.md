@@ -21,6 +21,10 @@
 scripts/android-e2e.sh
 ```
 
+E2E 通过 WebView DevTools 驱动页面。debug APK 默认开启 DevTools；用 release
+APK 跑 E2E 时必须以 `DSHD_WEBVIEW_DEBUG=true scripts/build-apk.sh` 构建，否则
+`WebView.setWebContentsDebuggingEnabled` 保持关闭。
+
 脚本会启动 App、等待 WebView DevTools、创建新会话、发一条真实 prompt，并验证：
 
 1. WebView shell 与 composer 可加载；
@@ -42,7 +46,7 @@ PASS file chooser input present
 
 | 范围 | 覆盖 |
 |---|---|
-| 全新安装 | 内置 fixed22-nativepdf 自动解包（xz，143 MB），Provider 首启，真实对话 |
+| 全新安装 | 内置源码构建 rootfs 自动解包（xz，约 150 MB），Provider 首启，真实对话 |
 | 会话生命周期 | 新建、发送、停止、重命名、归档/撤销、搜索 |
 | 进程/网络 | 任务中 force-stop 恢复；断网 5 次重试后显示 TRANSPORT 错误 |
 | 布局 | 横屏/竖屏、软键盘、旋转恢复 |
@@ -91,7 +95,7 @@ curl -H "X-DSHD-Token: $TOKEN" http://127.0.0.1:$PORT/v1/permissions
 
 ## 内置 rootfs 回归
 
-1. 卸载/清除 App 数据后安装 0.3.2 内置 APK；
+1. 卸载/清除 App 数据后安装 0.3.4 内置 APK；
 2. 冷启动，确认深色启动页出现且无白屏；观察 “Preparing… → Unpacking… →
    Starting the local AI engine → Opening your workspace” 的分阶段文案和进度条；
 3. 等 rootfs.version 写入内置包 SHA-256，Provider 首启；
@@ -101,13 +105,13 @@ curl -H "X-DSHD-Token: $TOKEN" http://127.0.0.1:$PORT/v1/permissions
    `Updating bundled rootfs…`，完成后 `.dsh` 会话仍存在；
 6. 同一版本再次冷启动不应重复解包。
 
-2026-11-10 实测：内置 fixed22-nativepdf（82,000 entries）首次解包、升级迁移、
+2026-11-10 实测：内置源码构建 rootfs（约 180,000 entries）首次解包、升级迁移、
 二次启动跳过、Host/bridge/E2E 4/4 均通过。
 
 ## 外部 xz rootfs 回归（备用路径）
 
 1. 用 `DSHD_EMBED_ROOTFS=none` 构建小 APK，或使用 debuggable 包的 `rootfsArchive`；
-2. 将 `fixed22-nativepdf.tar.xz` 放入应用可读目录；
+2. 将 `dshd-rootfs-source.tar.xz` 放入应用可读目录；
 3. 冷启动并触发 rootfs 导入；
 4. 观察 `Importing rootfs…` 走到 `Finalizing rootfs…`；
 5. 校验 `rootfs` 内 Node、dsh `bin.js`、`dsh-android-bridge` 插件存在；

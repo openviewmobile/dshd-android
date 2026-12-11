@@ -5,6 +5,11 @@ The normal `Android APK` workflow builds a **lite debug APK** for every push.
 image, embeds it, signs the APK, and attaches it to a GitHub Release.
 **No local APK is uploaded and no prebuilt rootfs is downloaded.**
 
+The same pipeline runs locally: `scripts/build-rootfs-source.sh` produces the
+archive and `scripts/build-release-apk.sh` embeds and signs it. GitHub Actions
+is used for the production signing secrets and for publishing, not because
+local builds are unsupported.
+
 ## Prerequisites
 
 Repository secrets:
@@ -21,7 +26,11 @@ v1.30.2, Ubuntu 26.04, Node 24.22.2, npm 11.19.1, pnpm 10.34.9 and dsh 0.2.2-rc.
 ## Run
 
 From GitHub: **Actions → Full APK release → Run workflow**. Enter the release
-tag (for example `v0.3.4`). The workflow:
+tag (for example `v0.3.4`). The workflow refuses to run when the tag does not
+match `versionName` in `app/build.gradle.kts` or does not exist on `origin`.
+It also refuses to replace an APK already attached to that release unless
+`allow_overwrite` is enabled, so bump `versionCode` / `versionName` and create a
+new tag for every public build. The workflow:
 
 1. builds `dist/dshd-rootfs-source.tar.xz` from `ubuntu:26.04` using the Cortex
    overlay, hook, linker patches and DSHD runtime;

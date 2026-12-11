@@ -79,7 +79,6 @@ class MainActivity : Activity() {
   private lateinit var rootfsDir: File
   private var loadedHostUrl: String? = null
   private var receiverRegistered = false
-  private var rootfsInstalling = false
   private var providerEditing = false
   private var pendingWebRequest: PermissionRequest? = null
   private var pendingWebResources: Array<String>? = null
@@ -231,7 +230,7 @@ class MainActivity : Activity() {
 
     val web = WebView(this)
     web.setBackgroundColor(Color.rgb(5, 7, 15))
-    WebView.setWebContentsDebuggingEnabled(true)
+    WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG || BuildConfig.WEBVIEW_DEBUG)
     val settings: WebSettings = web.settings
     settings.setJavaScriptEnabled(true)
     settings.setDomStorageEnabled(true)
@@ -239,6 +238,24 @@ class MainActivity : Activity() {
     settings.setAllowContentAccess(false)
     web.addJavascriptInterface(PdfBridge(this), "DshdPdf")
     web.webViewClient = object : WebViewClient() {
+      @Suppress("ReturnCount")
+      override fun shouldOverrideUrlLoading(
+        view: WebView?,
+        request: android.webkit.WebResourceRequest?
+      ): Boolean {
+        val target = request?.url ?: return true
+        if (isHostPage(target.toString())) return false
+        val scheme = target.scheme?.lowercase()
+        if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+          try {
+            startActivity(Intent(Intent.ACTION_VIEW, target))
+          } catch (error: Exception) {
+            Log.w(TAG, "cannot open external link: $target", error)
+          }
+        }
+        return true
+      }
+
       override fun onPageCommitVisible(view: WebView?, url: String?) {
         if (!isHostPage(url)) return
         Log.i(TAG, "boot: first paint after " + bootElapsed() + " ms")
@@ -360,6 +377,7 @@ class MainActivity : Activity() {
         showSetup()
       }
     } else if (BuildConfig.ROOTFS_EMBEDDED &&
+      readRootfsVersion() != "external" &&
       BuildConfig.ROOTFS_VERSION != readRootfsVersion()
     ) {
       // An APK update can carry a newer rootfs. Preserve user data and replace
@@ -671,7 +689,7 @@ class MainActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
-    if (!rootfsInstalling && RootfsInstaller.isReady(rootfsDir)) startHostOrSetup()
+    if (!RootfsInstaller.isInstalling() && RootfsInstaller.isReady(rootfsDir)) startHostOrSetup()
   }
 
   private fun showProviderSetup(editing: Boolean) {
@@ -937,14 +955,19 @@ class MainActivity : Activity() {
     return if (url.isEmpty()) BuildConfig.ROOTFS_URL else url
   }
 
-  private fun showSetup() {
+  private fun showSetup(error: String? = null) {
     hideBootOverlay()
     actionRow.visibility = View.GONE
     showStatus(
-      "dsh runtime is not installed yet.\n\n" +
-        "Select a rootfs .tar.gz archive to install it once.\n" +
-        "Expected files: lib/ld-linux-aarch64.so.1, opt/node24/bin/node, " +
-        "opt/node24/lib/node_modules/@deepseek-ai/dsh/lib/bin.js",
+      if (error != null) {
+        "dsh runtime install failed.\n\n" + error +
+          "\n\nYou can retry or import a rootfs archive."
+      } else {
+        "dsh runtime is not installed yet.\n\n" +
+          "Select a rootfs .tar.gz archive to install it once.\n" +
+          "Expected files: lib/ld-linux-aarch64.so.1, opt/node24/bin/node, " +
+          "opt/node24/lib/node_modules/@deepseek-ai/dsh/lib/bin.js"
+      },
       false
     )
     importButton.visibility = View.VISIBLE
@@ -981,13 +1004,20 @@ class MainActivity : Activity() {
       return
     }
     val uri = data.data ?: return
+    if (RootfsInstaller.isInstalling()) {
+      Toast.makeText(this, "A rootfs install is already running", Toast.LENGTH_LONG).show()
+      return
+    }
     importButton.visibility = View.GONE
     Thread({
       try {
+        stopHostBeforeInstall()
+        val length = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+        if (length > 0) requireInstallSpace(length)
         val input: InputStream = contentResolver.openInputStream(uri)
           ?: throw IllegalStateException("cannot open $uri")
         input.use { stream ->
-          RootfsInstaller.install(stream, rootfsDir, -1L) { message, _ ->
+          RootfsInstaller.install(stream, rootfsDir, length) { message, _ ->
             runOnUiThread { showStatus(message, false) }
           }
         }
@@ -1003,12 +1033,21 @@ class MainActivity : Activity() {
     }, "rootfs-import").start()
   }
 
+  @Suppress("ReturnCount")
   private fun startDownload() {
     var sha = getString(R.string.rootfs_sha256).trim()
     if (sha.isEmpty()) sha = BuildConfig.ROOTFS_SHA256
     val url = rootfsUrl()
     if (url.isEmpty()) {
       showStatus("No rootfs download URL is configured in this build.", false)
+      return
+    }
+    if (!sha.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+      showStatus("Rootfs downloads require a 64-hex SHA-256 in this build.", false)
+      return
+    }
+    if (!url.startsWith("https://")) {
+      showStatus("Rootfs downloads must use HTTPS.", false)
       return
     }
     downloadAndInstall(url, sha)
@@ -1020,9 +1059,11 @@ class MainActivity : Activity() {
     Thread({
       val archive = File(cacheDir, "rootfs-download.tar.gz")
       try {
+        stopHostBeforeInstall()
         RootfsInstaller.download(url, sha256, archive) { message, _ ->
           runOnUiThread { showStatus(message, false) }
         }
+        requireInstallSpace(archive.length())
         FileInputStream(archive).use { input ->
           RootfsInstaller.install(input, rootfsDir, archive.length()) { message, _ ->
             runOnUiThread { showStatus(message, false) }
@@ -1055,6 +1096,8 @@ class MainActivity : Activity() {
     importButton.visibility = View.GONE
     Thread({
       try {
+        stopHostBeforeInstall()
+        requireInstallSpace(archive.length())
         FileInputStream(archive).use { input ->
           RootfsInstaller.install(input, rootfsDir, archive.length()) { message, _ ->
             runOnUiThread { showStatus(message, false) }
@@ -1077,18 +1120,19 @@ class MainActivity : Activity() {
    * user-facing home data before replacing the tree.
    */
   private fun installBundledRootfs(migrate: Boolean) {
-    if (rootfsInstalling) return
-    rootfsInstalling = true
+    if (RootfsInstaller.isInstalling()) return
     importButton.visibility = View.GONE
     downloadButton.visibility = View.GONE
     showStatus(if (migrate) "Updating bundled rootfs…" else "Installing bundled rootfs…", false)
     Thread({
       var preserve: File? = null
       try {
+        stopHostBeforeInstall()
+        val totalBytes = bundledRootfsLength()
+        requireInstallSpace(totalBytes)
         if (migrate || File(rootfsDir, "home").isDirectory) {
           preserve = preserveUserData()
         }
-        val totalBytes = bundledRootfsLength()
         assets.open("rootfs.tar.xz").use { input ->
           RootfsInstaller.install(input, rootfsDir, totalBytes) { message, _ ->
             runOnUiThread { showStatus(message, false) }
@@ -1098,13 +1142,9 @@ class MainActivity : Activity() {
         if (backup != null) restoreUserData(backup)
         writeRootfsVersion(BuildConfig.ROOTFS_VERSION)
         RootfsInstaller.deleteTree(backup)
-        runOnUiThread {
-          rootfsInstalling = false
-          startHostOrSetup()
-        }
+        runOnUiThread { startHostOrSetup() }
       } catch (error: Exception) {
         Log.e(TAG, "bundled rootfs install failed", error)
-        rootfsInstalling = false
         val finalPreserve = preserve
         runOnUiThread {
           val backup = if (finalPreserve != null && finalPreserve.exists()) {
@@ -1112,8 +1152,7 @@ class MainActivity : Activity() {
           } else {
             ""
           }
-          showStatus("Bundled rootfs install failed: " + error + backup, false)
-          showSetup()
+          showSetup("Bundled rootfs install failed: $error$backup")
         }
       }
     }, "bundled-rootfs").start()
@@ -1323,9 +1362,27 @@ class MainActivity : Activity() {
     return SystemClock.uptimeMillis() - bootShownAt
   }
 
+  private fun stopHostBeforeInstall() {
+    if (!HostKeepAliveService.isHostRunning()) return
+    Log.i(TAG, "stopping Host before replacing the rootfs")
+    sendHostAction(HostKeepAliveService.ACTION_STOP)
+    HostKeepAliveService.awaitStopped(5_000)
+  }
+
+  private fun requireInstallSpace(compressedBytes: Long) {
+    val needed = maxOf(2L * 1024 * 1024 * 1024, compressedBytes * 8)
+    RootfsInstaller.requireSpace(rootfsDir.parentFile ?: filesDir, needed)
+  }
+
+  @Suppress("ReturnCount")
   private fun isHostPage(url: String?): Boolean {
+    if (url == null) return false
     val host = loadedHostUrl ?: return false
-    return url != null && (url.startsWith(host) || host.startsWith(url))
+    val expected = Uri.parse(host)
+    val actual = Uri.parse(url)
+    return expected.scheme == actual.scheme &&
+      expected.host == actual.host &&
+      expected.port == actual.port
   }
 
   private fun finishBoot() {

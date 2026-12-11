@@ -1,6 +1,9 @@
 # rootfs 体积审计
 
-## 当前结果
+> 0.3.4 起 rootfs 由 `scripts/build-rootfs-source.sh` 从 Ubuntu 26.04 构建；
+> 下面 fixed17–fixed22 的数据保留为历史对比。
+
+## 历史结果
 
 | 版本 | 压缩 | 解包 | 说明 |
 |---|---:|---:|---|
@@ -8,14 +11,14 @@
 | fixed18 | 276 MB gzip | 1.05 GiB | 剔除 npm/apt 缓存 |
 | fixed18-xz | 150 MB xz | 1.05 GiB | 同内容，xz -6 |
 | fixed20-strip | 143 MB xz | 1.00 GiB | 再 strip Node、删非 arm64 预编译 |
-| fixed22-nativepdf | 143 MB xz | 1.00 GiB | fixed20-strip + Chromium 92 客户端补丁，0.3.2 默认内置 |
+| fixed22-nativepdf | 143 MB xz | 1.00 GiB | fixed20-strip + Chromium 92 客户端补丁，0.3.3 默认内置 |
 | fixed20-clean | 132 MB xz | 0.84 GiB | 再删 source map/类型/测试/文档（已验证） |
 
 ## APK 内置后的体积
 
-0.3.2 默认把 fixed22-nativepdf xz 放进 `assets/rootfs.tar.xz`：
+0.3.3 默认把 fixed22-nativepdf xz 放进 `assets/rootfs.tar.xz`：
 
-- APK：**144 MB**（xz 原样存储，不再二次压缩）；
+- APK：**146 MB**（xz 原样存储，不再二次压缩）；
 - rootfs：143 MB xz / 约 1.00 GiB 解包；
 - 不内置 rootfs 的 lite APK：**856 KB**；
 - 首次安装设备峰值约 2 GB（APK + 解包树 + 临时树）。
@@ -93,6 +96,6 @@ scripts/pack-rootfs.sh "$ROOTFS" dist/dshd-rootfs-fixed22-nativepdf.tar.xz
 ## 推荐
 
 - **正式发布：fixed22-nativepdf（143 MB）**，含原生 PDF 桥补丁；
-- fixed20-clean（132 MB）是历史低带宽包，不含原生 PDF 桥，需重新合入补丁后才能用于 0.3.2；
+- fixed20-clean（132 MB）是历史低带宽包，不含原生 PDF 桥，需重新合入补丁后才能用于 0.3.3；
 - 不要为了几 MB 删 Node 头文件/静态库，除非明确不需要本地编译 native 模块；
 - 若要低于 120 MB 且保留 Office/语音/agent 全部能力，下一步只能做模块化 rootfs 或远端 Host。

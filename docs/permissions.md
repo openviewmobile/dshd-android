@@ -161,9 +161,9 @@ agent 调用 android_permissions       -> 返回各权限 granted 状态
 agent 调用 android_location          -> 工具执行（无新鲜定位时超时，属预期失败路径）
 ```
 
-证据：`evidence/android-permissions-2026-11-10.txt`、`evidence/ui-permissions-320.png`、
-`evidence/ui-permissions-375.png`、`evidence/ui-permissions-confirm-375.png`、
-`evidence/android-iteration-2026-11-10.md`。
+证据：`evidence/android-permissions-2026-11-10.txt`、
+`evidence/android-iteration-2026-11-10.md`。早期权限截图未随公开仓库发布，
+可按 `docs/testing.md` 的权限矩阵在真机复现。
 
 ## 8. 已知缺口
 

@@ -14,11 +14,11 @@ DSHD packages a complete Linux runtime, Node.js, the DeepSeek Harness host and
 its web UI into one APK. It runs on the phone itself: no PC, no root, no Termux,
 no separate Linux installer.
 
-> **Current download:** `0.3.3` with the full embedded runtime, built by GitHub
+> **Current download:** `0.3.4` with the full embedded runtime, built by GitHub
 > Actions. This build is **production-signed** with the DSHD release key.
 >
 > APK: **146 MB** · SHA-256:
-> `031fc5a5c6931268f6582f7f3bab0a2de62c9e95cef27f87f5954c0ed0106292`
+> `56acd586cb8ed6205906dce2045c12e7f9bd75cc56caf61cc4638d9c2806d058`
 > · [checksum file](https://github.com/openviewmobile/dshd-android/releases/latest/download/dshd-android-release.apk.sha256)
 
 ## What you get
@@ -144,8 +144,9 @@ For developers and maintainers:
 # Lite debug build (no embedded rootfs)
 DSHD_EMBED_ROOTFS=none scripts/build-apk.sh
 
-# Full release build (local)
-DSHD_EMBED_ROOTFS="$PWD/dist/dshd-rootfs-...tar.xz" \
+# Full release build (local): build the rootfs, then embed and sign it
+scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz
+DSHD_EMBED_ROOTFS="$PWD/dist/dshd-rootfs-source.tar.xz" \
 DSHD_KEYSTORE=/secure/release.jks DSHD_KEYSTORE_PASSWORD=... \
 DSHD_KEY_ALIAS=dshd-release DSHD_KEY_PASSWORD=... \
 scripts/build-release-apk.sh

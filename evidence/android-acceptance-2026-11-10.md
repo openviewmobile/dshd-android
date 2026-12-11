@@ -19,7 +19,7 @@ HTTPS 托管地址（见“已知限制”）。
 1. **WebView 附件选择器**：`MainActivity` 的 `WebChromeClient` 没有实现
    `onShowFileChooser`，`input[type=file]` 点击没有任何反应。已实现
    `onShowFileChooser` + `onActivityResult`，支持 SAF 单选/多选和 `content://` URI。
-   证据：[ui-131-file-picker-fixed.png](ui-131-file-picker-fixed.png)。
+   早期截图 `ui-131` 未随公开仓库发布，复现步骤见 `docs/testing.md`。
 2. **Host 的 DSH_HOME**：Android 上 Node `homedir()`/默认值和 app 私有目录不一致，
    `attachment-local` 把上传写到 `/data/user/0`。Host 启动环境显式设置
    `DSH_HOME=<rootfs>/home/.dsh`。

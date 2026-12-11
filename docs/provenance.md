@@ -18,7 +18,9 @@ built and signed by GitHub Actions; no local APK was uploaded.
 
 1. The **full APK** was built and signed by the `Full APK release` workflow at
    <https://github.com/openviewmobile/dshd-android/actions/runs/44850733394>
-   from commit `bc64a7c63c6b2be93596c7092cf2d3b5ee035ec9` (tag `v0.3.3`).
+   from commit `bc64a7c63c6b2be93596c7092cf2d3b5ee035ec9`; the APK was later
+   attached to the `v0.3.3` release, whose tag points at the docs-only follow-up
+   commit `c371d46` (payload unchanged).
 2. It downloaded the sanitized rootfs from
    <https://github.com/openviewmobile/dshd-android/releases/tag/rootfs-0.3.2>
    (SHA-256 `0c91...`), built `assembleRelease` with the embedded rootfs, and

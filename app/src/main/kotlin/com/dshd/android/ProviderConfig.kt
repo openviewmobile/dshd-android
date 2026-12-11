@@ -114,6 +114,7 @@ object ProviderConfig {
           )
       ) {
         value = value.substring(1, value.length - 1)
+        value = value.replace("''", "'")
       }
       return value
     } catch (ignored: IOException) {
@@ -149,13 +150,21 @@ object ProviderConfig {
   }
 
   /** Read a key from the pre-Keystore format so it can be migrated. */
+  @Suppress("ReturnCount")
   fun readStoredKey(rootfs: File): String {
     try {
       val text = read(credentialsFile(rootfs))
       val matcher = Pattern.compile(
-        "(?m)^[ \\t]*" + PROVIDER_ENV + ":\\s*'((?:[^']|'')*)'\\s*$"
+        "(?m)^[ \\t]*" + PROVIDER_ENV + ":\\s*(.+?)\\s*$"
       ).matcher(text)
-      return if (matcher.find()) matcher.group(1)!!.replace("''", "'") else ""
+      if (!matcher.find()) return ""
+      var value = matcher.group(1)!!.trim()
+      if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+        value = value.substring(1, value.length - 1).replace("''", "'")
+      } else if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+        value = value.substring(1, value.length - 1)
+      }
+      return value
     } catch (error: IOException) {
       return ""
     }

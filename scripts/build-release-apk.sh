@@ -28,7 +28,14 @@ if [ -z "${DSHD_KEYSTORE:-}" ]; then
   echo "DSHD_KEYSTORE is required; refusing to produce an unsigned release" >&2
   exit 2
 fi
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+if [ -z "${ANDROID_HOME:-}" ]; then
+  if [ -d "$HOME/Android/Sdk" ]; then
+    ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    ANDROID_HOME="$HOME/Library/Android/sdk"
+  fi
+fi
+export ANDROID_HOME
 attempt=1
 while true; do
   if "$GRADLE" --no-daemon :app:assembleRelease; then

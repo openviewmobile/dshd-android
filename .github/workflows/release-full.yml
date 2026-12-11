@@ -4,21 +4,27 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to attach the APK to
+        description: Existing tag to attach the APK to (must match versionName, e.g. v0.3.4)
         required: true
-        default: v0.3.3
+        default: v0.3.4
+      allow_overwrite:
+        description: Replace an APK that is already attached to this release
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: write
 
 jobs:
   full-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       # GitHub-hosted runner uses upstream mirrors; local script defaults to CN mirrors.
       UBUNTU_IMAGE: ubuntu:26.04
       HOOK_IMAGE: ubuntu:24.04
       UBUNTU_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+      DOCKER_DNS: 8.8.8.8 1.1.1.1
       NODE_MIRROR: https://nodejs.org/dist
       NPM_REGISTRY: https://registry.npmjs.org
       ANDROID_HOME: /usr/local/lib/android/sdk
@@ -41,7 +47,7 @@ jobs:
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -55,12 +61,38 @@ jobs:
           test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "ANDROID_KEYSTORE_PASSWORD secret is required"; exit 2; }
           test -n "$ANDROID_KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS secret is required"; exit 2; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD secret is required"; exit 2; }
+          VERSION_NAME="$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)"
+          VERSION_CODE="$(sed -n 's/^ *versionCode = \([0-9]*\)/\1/p' app/build.gradle.kts | head -1)"
+          TAG="${{ inputs.tag }}"
+          test -n "$TAG" || { echo "tag input is required"; exit 2; }
+          test "v$VERSION_NAME" = "$TAG" || {
+            echo "tag $TAG does not match versionName v$VERSION_NAME in app/build.gradle.kts"; exit 2; }
+          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null || {
+            echo "tag $TAG does not exist on origin"; exit 2; }
+          echo "Releasing $TAG (versionCode $VERSION_CODE, versionName $VERSION_NAME)"
 
       - name: Build rootfs from Ubuntu 26.04 source
         run: |
           chmod +x scripts/build-rootfs-source.sh
           scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz
-          ls -lh dist/dshd-rootfs-source.tar.xz dist/dshd-rootfs-source.tar.xz.sha256 2>/dev/null || true
+          sha256sum dist/dshd-rootfs-source.tar.xz | tee dist/dshd-rootfs-source.tar.xz.sha256
+          cat dist/dshd-rootfs-source.tar.xz.sha256
+
+      - name: Verify built rootfs
+        run: |
+          ROOTFS=dist/dshd-rootfs-source.tar.xz
+          xz -t "$ROOTFS"
+          tar -tf "$ROOTFS" > "$RUNNER_TEMP/rootfs.list"
+          for required in \
+            ./opt/node24/bin/node \
+            ./opt/node24/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
+            ./opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge/package.json \
+            ./usr/lib/ld-linux-aarch64.so.1; do
+            grep -qxF "$required" "$RUNNER_TEMP/rootfs.list" || {
+              echo "rootfs is missing $required" >&2; exit 2; }
+          done
+          echo "rootfs contains Node, dsh, bridge and loader"
+          ls -lh "$ROOTFS"
 
       - name: Decode release keystore
         run: |
@@ -82,7 +114,7 @@ jobs:
         run: |
           APK=dist/dshd-android-release.apk
           test -s "$APK"
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           "$APKSIGNER" verify "$APK"
           sha256sum "$APK" > "$APK.sha256"
           cat "$APK.sha256"
@@ -101,12 +133,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          ALLOW_OVERWRITE: ${{ inputs.allow_overwrite }}
         run: |
           test -n "$RELEASE_TAG"
           VERSION="${RELEASE_TAG#v}"
-          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            EXISTING="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' || true)"
+            if printf '%s\n' "$EXISTING" | grep -qx dshd-android-release.apk &&
+              [ "$ALLOW_OVERWRITE" != "true" ]; then
+              echo "release $RELEASE_TAG already has dshd-android-release.apk;" >&2
+              echo "bump versionName/versionCode (and tag), or set allow_overwrite=true." >&2
+              exit 2
+            fi
+          else
             gh release create "$RELEASE_TAG" --title "DSHD for Android $VERSION" \
               --notes "Full embedded-rootfs Kotlin APK built and signed on GitHub Actions."
+          fi
           gh release upload "$RELEASE_TAG" \
             dist/dshd-android-release.apk \
             dist/dshd-android-release.apk.sha256 --clobber

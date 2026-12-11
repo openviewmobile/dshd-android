@@ -14,7 +14,15 @@ check() { if eval "$1"; then echo "PASS: $2"; else echo "FAIL: $2"; fail=1; fi; 
 check "[ -f \"$APK\" ]" "APK exists: $APK"
 if [ -f "$APK" ]; then
   APKSIGNER="${APKSIGNER:-$(command -v apksigner || true)}"
-  [ -n "$APKSIGNER" ] || APKSIGNER="$(find "$HOME/Library/Android/sdk/build-tools" -name apksigner 2>/dev/null | sort | tail -1)"
+  if [ -z "$APKSIGNER" ]; then
+    for SDK in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" \
+      "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
+      [ -n "$SDK" ] || continue
+      [ -d "$SDK/build-tools" ] || continue
+      APKSIGNER="$(find "$SDK/build-tools" -name apksigner 2>/dev/null | sort | tail -1)"
+      [ -n "$APKSIGNER" ] && break
+    done
+  fi
   if [ -n "$APKSIGNER" ]; then
     check "\"$APKSIGNER\" verify --print-certs \"$APK\" >/dev/null 2>&1" "APK v2/v3 signature verifies"
   else

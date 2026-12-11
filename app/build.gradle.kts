@@ -1,9 +1,7 @@
 import java.security.MessageDigest
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
   alias(libs.plugins.android.application)
-  alias(libs.plugins.kotlin.android)
   alias(libs.plugins.ktlint)
   alias(libs.plugins.detekt)
 }
@@ -11,7 +9,7 @@ plugins {
 val embeddedSetting = System.getenv("DSHD_EMBED_ROOTFS")
 val defaultRootfs = File(
   rootProject.projectDir,
-  "dist/dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf.tar.xz"
+  "dist/dshd-rootfs-source.tar.xz"
 )
 var embedRootfs = true
 var embeddedRootfs = defaultRootfs
@@ -43,11 +41,16 @@ if (embedRootfs && !embeddedRootfs.isFile) {
   )
 }
 val embeddedVersion = if (embedRootfs) sha256(embeddedRootfs) else ""
-val generatedRootfsAssets = layout.buildDirectory.dir("generated/embeddedRootfs")
+val webviewDebug = System.getenv("DSHD_WEBVIEW_DEBUG") == "true"
+val generatedRootfsAssets = layout.buildDirectory.dir("generated/embeddedRootfs").get().asFile
 
 android {
   namespace = "com.dshd.android"
-  compileSdk = 35
+  // Compile against the newest installed platform (Android 17.2 / API 37.2).
+  // targetSdk stays at 28 on purpose: Cortex execs the glibc rootfs from the
+  // app-private directory, which Android 10+ forbids for targetSdk >= 29.
+  compileSdk = 37
+  compileSdkMinor = 2
 
   defaultConfig {
     applicationId = "com.dshd.android"
@@ -58,6 +61,13 @@ android {
     buildConfigField("String", "ROOTFS_URL", "\"${System.getenv("DSHD_ROOTFS_URL") ?: ""}\"")
     buildConfigField("String", "ROOTFS_SHA256", "\"${System.getenv("DSHD_ROOTFS_SHA256") ?: ""}\"")
     buildConfigField("boolean", "ROOTFS_EMBEDDED", embedRootfs.toString())
+    // WebView DevTools must be opt-in for release builds, which the device E2E
+    // needs. Debug builds always enable it through BuildConfig.DEBUG.
+    buildConfigField(
+      "boolean",
+      "WEBVIEW_DEBUG",
+      webviewDebug.toString()
+    )
     buildConfigField("String", "ROOTFS_VERSION", "\"$embeddedVersion\"")
   }
 
@@ -115,12 +125,21 @@ android {
   }
 }
 
-kotlin {
-  jvmToolchain(17)
-  compilerOptions {
-    jvmTarget.set(JvmTarget.JVM_17)
+// Environment-driven buildConfig values are not file inputs. Without these
+// declarations an incremental build can repackage a new rootfs while reusing
+// the old BuildConfig class (light APK + embedded rootfs mismatch).
+tasks.matching { it.name.startsWith("generate") && it.name.endsWith("BuildConfig") }
+  .configureEach {
+    inputs.property("dshdRootfsEmbedded", embedRootfs)
+    inputs.property("dshdRootfsVersion", embeddedVersion)
+    inputs.property("dshdWebviewDebug", webviewDebug)
   }
-}
+tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }
+  .configureEach {
+    inputs.property("dshdRootfsEmbedded", embedRootfs)
+    inputs.property("dshdRootfsVersion", embeddedVersion)
+    inputs.property("dshdWebviewDebug", webviewDebug)
+  }
 
 ktlint {
   android = true

@@ -37,6 +37,7 @@ class HostKeepAliveService : Service() {
   @Volatile private var stopping = false
   private var consecutiveFailures = 0
   private var hostStartedAt = 0L
+  private var generation = 0
 
   override fun onCreate() {
     super.onCreate()
@@ -60,7 +61,9 @@ class HostKeepAliveService : Service() {
       return START_NOT_STICKY
     }
     if (ACTION_QUERY == action) {
-      broadcastState()
+      // A null intent means the system recreated the sticky service after the
+      // process was killed. Query-only handling left the Host dead forever.
+      if (hostProcess == null && !starting && !stopping) startHost() else broadcastState()
       return START_STICKY
     }
     if (hostProcess == null && !starting) {
@@ -83,6 +86,11 @@ class HostKeepAliveService : Service() {
     currentUrl = null
     starting = true
     stopping = false
+    val myGeneration = ++generation
+    // The bridge credentials live inside the rootfs home and are removed or
+    // replaced by an install/upgrade; always republish them before starting.
+    DeviceBridge.stop()
+    DeviceBridge.start(this)
     broadcast(STATE_STARTING, null, "")
     updateNotification("Starting local dsh Host…", false)
     Thread({
@@ -136,26 +144,33 @@ class HostKeepAliveService : Service() {
           "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         val providerKey = ProviderSecretStore.load(this)
         if (providerKey.isNotEmpty()) env[ProviderConfig.PROVIDER_ENV] = providerKey
+        if (stopping || myGeneration != generation) {
+          throw IOException("host start cancelled")
+        }
         Log.i(TAG, "starting service host: " + command.joinToString(" "))
-        hostProcess = builder.start()
-        val thread = Thread({ readOutput() }, "dsh-output")
+        val process = builder.start()
+        hostProcess = process
+        hostRunning = true
+        val thread = Thread({ readOutput(process, myGeneration) }, "dsh-output")
         outputThread = thread
         thread.isDaemon = true
         thread.start()
       } catch (error: Exception) {
         Log.e(TAG, "service host start failed", error)
-        starting = false
-        lastMessage = error.toString()
-        broadcast(STATE_ERROR, null, lastMessage)
-        updateNotification("dsh Host failed", false)
+        if (myGeneration == generation) {
+          starting = false
+          lastMessage = error.toString()
+          broadcast(STATE_ERROR, null, lastMessage)
+          updateNotification("dsh Host failed", false)
+        }
       }
     }, "dsh-start").start()
   }
 
-  private fun readOutput() {
+  @Suppress("NestedBlockDepth", "ReturnCount")
+  private fun readOutput(process: Process, myGeneration: Int) {
     val tail = StringBuilder()
     try {
-      val process = hostProcess!!
       BufferedReader(
         InputStreamReader(process.inputStream, StandardCharsets.UTF_8)
       ).use { reader ->
@@ -175,8 +190,11 @@ class HostKeepAliveService : Service() {
         }
       }
       val exit = process.waitFor()
+      if (myGeneration != generation) return
       val uptime = System.currentTimeMillis() - hostStartedAt
       hostProcess = null
+      hostRunning = false
+      currentUrl = null
       starting = false
       if (stopping) return
       if (uptime > 15_000) consecutiveFailures = 0
@@ -195,12 +213,17 @@ class HostKeepAliveService : Service() {
         updateNotification("dsh Host failed repeatedly", false)
       }
     } catch (error: Exception) {
+      if (myGeneration != generation) return
       if (stopping) {
         hostProcess = null
+        hostRunning = false
         starting = false
         return
       }
       Log.e(TAG, "service host output failed", error)
+      hostProcess = null
+      hostRunning = false
+      currentUrl = null
       starting = false
       lastMessage = error.toString()
       broadcast(STATE_ERROR, null, lastMessage)
@@ -318,10 +341,25 @@ class HostKeepAliveService : Service() {
 
   private fun stopHost() {
     stopping = true
+    generation++
     val process = hostProcess
+    val stopGeneration = generation
+    hostProcess = null
     if (process != null) {
       process.destroy()
-      hostProcess = null
+      // Do not block the service main thread; publish the stop once the process
+      // is really gone so a rootfs install can wait for it. A newer Host start
+      // bumps generation and must not be marked stopped by this thread.
+      Thread({
+        try {
+          process.waitFor()
+        } catch (ignored: InterruptedException) {
+          Thread.currentThread().interrupt()
+        }
+        if (generation == stopGeneration) hostRunning = false
+      }, "dsh-stop").start()
+    } else {
+      hostRunning = false
     }
     currentUrl = null
     starting = false
@@ -358,5 +396,24 @@ class HostKeepAliveService : Service() {
     const val STATE_READY = "ready"
     const val STATE_EXITED = "exited"
     const val STATE_ERROR = "error"
+
+    @Volatile private var hostRunning = false
+
+    /** True while a Host process exists (used to stop it before installing). */
+    fun isHostRunning(): Boolean = hostRunning
+
+    /** Waits up to [timeoutMs] for a stop request to take effect. */
+    fun awaitStopped(timeoutMs: Long): Boolean {
+      val deadline = System.currentTimeMillis() + timeoutMs
+      while (hostRunning && System.currentTimeMillis() < deadline) {
+        try {
+          Thread.sleep(50)
+        } catch (interrupted: InterruptedException) {
+          Thread.currentThread().interrupt()
+          return !hostRunning
+        }
+      }
+      return !hostRunning
+    }
   }
 }

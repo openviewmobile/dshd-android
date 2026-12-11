@@ -1,7 +1,7 @@
 # 启动性能：测量、已做优化与后续空间
 
-适用版本：DSHD for Android 0.3.2（versionCode 5）。  
-测量设备：LGE-AN10，Android 12，Android System WebView Chromium 92，release APK。  
+适用版本：DSHD for Android 0.3.2（versionCode 5）；0.3.4 更换了 rootfs 基础并新增构建链，下列数字需要重新测量。
+测量设备：LGE-AN10，Android 12，Android System WebView Chromium 92，release APK。
 测量时间：2026-11-11。所有冷启动测量前均执行 `adb shell am force-stop com.dshd.android`。
 
 ## 结论

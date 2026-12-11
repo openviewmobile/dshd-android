@@ -23,12 +23,21 @@ UBUNTU_MIRROR="${UBUNTU_MIRROR:-http://mirrors.ustc.edu.cn/ubuntu-ports}"
 HOOK_SUITE="${HOOK_SUITE:-noble}"
 NODE_MIRROR="${NODE_MIRROR:-https://npmmirror.com/mirrors/node}"
 NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
+# Docker's bridge DNS forwards to host resolvers; on some hosts (and CN
+# networks) that path cannot resolve. Host networking keeps the build's apt/npm
+# traffic on the host resolver. Override with DOCKER_NETWORK=bridge if needed.
+DOCKER_NETWORK="${DOCKER_NETWORK:-host}"
+DOCKER_DNS="${DOCKER_DNS:-223.5.5.5 119.29.29.29}"
+DOCKER_DNS_ARGS=()
+for server in $DOCKER_DNS; do DOCKER_DNS_ARGS+=(--dns "$server"); done
 DOCKER_ENV=()
 if [ -n "${DSHD_DOCKER_PROXY:-}" ]; then
   DOCKER_ENV=(-e "HTTP_PROXY=$DSHD_DOCKER_PROXY" -e "HTTPS_PROXY=$DSHD_DOCKER_PROXY" \
               -e "http_proxy=$DSHD_DOCKER_PROXY" -e "https_proxy=$DSHD_DOCKER_PROXY")
 fi
-command -v docker >/dev/null || { echo "docker is required" >&2; exit 2; }
+for tool in docker curl tar xz sha256sum; do
+  command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
+done
 
 echo "== Cortex hook =="
 if [ -n "${HOOK_LIB:-}" ]; then
@@ -58,7 +67,8 @@ gcc -std=gnu11 -shared -fPIC -O3 -fno-delete-null-pointer-checks \
   -Wl,-Bsymbolic-functions -o /out/libcortex-hook.so \
   cortex-hook.c -ldl
 HOOK
-  docker run --rm --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
+  docker run --rm --network "$DOCKER_NETWORK" --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
+    ${DOCKER_DNS_ARGS[@]+"${DOCKER_DNS_ARGS[@]}"} \
     -e UBUNTU_MIRROR="$UBUNTU_MIRROR" -e HOOK_SUITE="$HOOK_SUITE" \
     -v "$TMP/cortex:/src:ro" -v "$TMP:/out" \
     "${HOOK_IMAGE}" bash /out/build-hook.sh
@@ -142,8 +152,8 @@ else
   export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 fi
 PROFILE
-printf 'root:x:0:0:root:/home:/bin/bash\ncortex:x:1000:1000:Cortex:/home:/bin/bash\n' > "$OV/etc/passwd"
-printf 'root:x:0:\ncortex:x:1000:\n' > "$OV/etc/group"
+printf 'root:x:0:0:root:/home:/bin/bash\ncortex:x:1000:1000:Cortex:/home:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n' > "$OV/etc/passwd"
+printf 'root:x:0:\ncortex:x:1000:\nnogroup:x:65534:\n' > "$OV/etc/group"
 printf '127.0.0.1 localhost localhost.localdomain\n::1 localhost ip6-localhost ip6-loopback\n' > "$OV/etc/hosts"
 printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:1 attempts:2 rotate\n' > "$OV/etc/resolv.conf"
 printf 'passwd:         files\ngroup:          files\nshadow:         files\ngshadow:        files\n\nhosts:          files dns\nnetworks:       files\n\nprotocols:      db files\nservices:       db files\nethers:         db files\nrpc:            db files\n' > "$OV/etc/nsswitch.conf"
@@ -185,12 +195,24 @@ registry=__NPM_REGISTRY__
 NPMRC
 sed -i.bak "s#__NPM_REGISTRY__#${NPM_REGISTRY}#g" "$OV/home/.npmrc" && rm -f "$OV/home/.npmrc.bak"
 
+echo "== Download Node $NODE_VERSION (host extraction) =="
+NODE_TAR="$TMP/node.tar.xz"
+curl -fL --retry 3 -o "$NODE_TAR" \
+  "${NODE_MIRROR}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz"
+tar -xJf "$NODE_TAR" -C "$TMP"
+rm -rf "$TMP/node24"
+mv "$TMP/node-v${NODE_VERSION}-linux-arm64" "$TMP/node24"
+test -x "$TMP/node24/bin/node"
+rm -f "$NODE_TAR"
+
 echo "== Build Ubuntu $UBUNTU_VERSION rootfs =="
-CID="$(docker create --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
+CID="$(docker create --network "$DOCKER_NETWORK" --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
+  ${DOCKER_DNS_ARGS[@]+"${DOCKER_DNS_ARGS[@]}"} \
   -v "$ROOT:/repo:ro" "$UBUNTU_IMAGE" sleep 3600)"
 cleanup_cid() { docker rm -f "$CID" >/dev/null 2>&1 || true; }
 trap 'cleanup_cid; rm -rf "$TMP"' EXIT
 docker cp "$OV/." "$CID:/"
+docker cp "$TMP/node24" "$CID:/opt/node24"
 cat > "$TMP/in-container.sh" <<'INNER'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -201,13 +223,9 @@ if [ "$UBUNTU_VERSION" = "26.04" ]; then
   apt-get -y --allow-remove-essential purge rust-coreutils || true
 fi
 apt-get install -y --no-install-recommends \
-  ca-certificates curl xz-utils libstdc++6 openssh-client procps binutils
+  ca-certificates curl xz-utils libstdc++6 openssh-client procps binutils \
+  git perl
 apt-get -y upgrade
-curl -fL --retry 3 -o /tmp/node.tar.xz \
-  "${NODE_MIRROR}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz"
-tar -xJf /tmp/node.tar.xz -C /opt
-rm -rf /opt/node24
-mv /opt/node-v${NODE_VERSION}-linux-arm64 /opt/node24
 ln -sf /opt/node24/bin/node /usr/local/bin/node
 ln -sf /opt/node24/bin/npm /usr/local/bin/npm
 ln -sf /opt/node24/bin/npx /usr/local/bin/npx
@@ -216,6 +234,11 @@ npm config set registry "$NPM_REGISTRY"
 npm install -g --no-audit --no-fund --registry "$NPM_REGISTRY" \
   --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
   "npm@${NPM_VERSION}" "pnpm@${PNPM_VERSION}" "@deepseek-ai/dsh@${DSH_VERSION}"
+RG="$(find /opt/node24/lib/node_modules -type f -path '*/@vscode/ripgrep-linux-arm64/bin/rg' | head -1)"
+if [ -n "$RG" ]; then ln -sf "$RG" /opt/node24/bin/rg; fi
+test -x /opt/node24/bin/node
+test -f /opt/node24/lib/node_modules/@deepseek-ai/dsh/lib/bin.js
+/opt/node24/bin/node -v
 mkdir -p /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge
 cp -a /repo/rootfs/android-bridge-plugin/. \
   /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge/
@@ -223,7 +246,7 @@ strip --strip-unneeded /opt/node24/bin/node || true
 rm -rf /opt/node24/lib/node_modules/npm/docs /opt/node24/lib/node_modules/npm/man
 rm -rf /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/node-pty/prebuilds/{win32-x64,win32-arm64,darwin-x64,darwin-arm64,linux-x64}
 rm -rf /opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/node-pty/third_party/conpty
-rm -rf /root/.npm /tmp/npm-* /var/cache/apt/archives/*.deb /var/lib/apt/lists/* /tmp/node.tar.xz
+rm -rf /root/.npm /tmp/npm-* /var/cache/apt/archives/*.deb /var/lib/apt/lists/*
 apt-get clean
 mkdir -p /home/Documents /home/workspace /home/.dsh
 chmod 755 /home
@@ -250,6 +273,16 @@ tar -xf "$TMP/base.tar" -C "$ROOTFS"
 "$ROOT/scripts/patch-rootfs-attachment-android.sh" "$ROOTFS"
 "$ROOT/scripts/install-bridge-plugin.sh" "$ROOTFS"
 mkdir -p "$ROOTFS/home/Documents"
+
+echo "== Verify staged rootfs =="
+for required in \
+  opt/node24/bin/node \
+  opt/node24/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
+  opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge/package.json \
+  lib/ld-linux-aarch64.so.1; do
+  test -f "$ROOTFS/$required" || {
+    echo "staged rootfs is missing $required" >&2; exit 1; }
+done
 
 echo "== Pack =="
 "$ROOT/scripts/pack-rootfs.sh" "$ROOTFS" "$OUT"

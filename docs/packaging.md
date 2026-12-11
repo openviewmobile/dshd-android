@@ -11,11 +11,11 @@ Android 应用 ID 保持 **`com.dshd.android`**，不在此版本重命名。
 - 没有使用 `com.deepseek.*`，避免让非官方构建看起来像 DeepSeek 官方应用。
 - 显示名称是 **DSHD**（**DeepSeek Harness Desktop**），与包名解耦；未来品牌变化不需要改应用 ID。
 
-版本：`versionCode 5` / `versionName 0.3.2`。发布后 `applicationId` 和签名证书都不得再变。
+版本：`versionCode 7` / `versionName 0.3.4`。发布后 `applicationId` 和签名证书都不得再变。
 
 ## 图标
 
-设计稿：[android-icon.svg](android-icon.svg)，预览：../evidence/android-icon-512.png。
+设计稿：[android-icon.svg](android-icon.svg)，预览：../fastlane/metadata/android/en-US/images/icon.png。
 
 - 深蓝黑底 `#0B1220`；白色 `D` 表示 DeepSeek Harness；青色 `#38BDF8` 方块和 `>` 表示终端/Agent。
 - Android 8+ 使用自适应图标：
@@ -58,10 +58,10 @@ scripts/build-release-apk.sh
 
 ## 内置 rootfs
 
-0.3.2 默认把 `dist/dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf.tar.xz`
-作为 `assets/rootfs.tar.xz` 打进 release APK：
+0.3.4 起 rootfs 由 `scripts/build-rootfs-source.sh` 从 `ubuntu:26.04` 构建为
+`dist/dshd-rootfs-source.tar.xz`，再作为 `assets/rootfs.tar.xz` 打进 release APK：
 
-- APK 约 144 MB；rootfs 以 xz 原样存储，不再二次压缩；
+- APK 约 146 MB；rootfs 以 xz 原样存储，不再二次压缩；
 - 首次安装启动时自动解包；不需要下载地址；
 - APK 升级时按内置包 SHA-256 比较 `files/rootfs.version`，不同则迁移用户数据后替换；
 - 构建时可用 `DSHD_EMBED_ROOTFS=/path/to/rootfs.tar.xz` 覆盖；

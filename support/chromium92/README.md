@@ -10,7 +10,7 @@ for the embedded rootfs:
 | `client.pdf.js` | `dsh-client-ui-sidebar-documentpreview` | Lower class static blocks in the bundle and in the PDF worker string, lower the `v` RegExp flag to `u`, prepend worker polyfills for `Iterator`, `Promise.try`, `toHex`, `getOrInsertComputed`, etc., and route page rendering through the optional `DshdPdf` native bridge. |
 | `client.resources.js` | `dsh-client-resources` | Parse `dsh-resource://file/...` without relying on the Chromium 92 `URL` parser, which returns an empty hostname for this custom scheme. |
 
-The main document polyfills live in `app/app/src/main/assets/dsh-index.html` and
+The main document polyfills live in `app/src/main/assets/dsh-index.html` and
 are injected into the rootfs frontend by `scripts/patch-rootfs-webview.sh`.
 
 These files are pinned to the `fixed22-nativepdf` rootfs bundle versions. When the `dsh`

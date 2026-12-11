@@ -12,7 +12,7 @@
 > - **最大硬阻塞不是 Node，而是原生模块与内核能力**：dsh 的 `flock` 原生插件在 Android bionic 上缺 `__errno_location`；`landlock` 沙箱在本机内核（5.10）返回 `ENOSYS`。
 > - **推荐下一步**：先在 Termux 直跑验证核心（最快），再用 **PRoot Debian（本机已装）**提供 glibc 以满足原生模块；**Cortex 不装**。
 >
-> **后续实测（2026-11-08，已完成）**：Termux 直跑在启动阶段失败，报 `No usable native binding found for node-addon-require-builtin-android-arm64`；dsh 没有 Android native binding。改用 **PRoot Debian + 官方 Linux Node 24** 后，dsh 0.2.2-rc.1 成功启动，token 换 cookie，Android 浏览器加载完整 UI（截图见 [dshd-android/evidence/android-dsh-ui.png](../../../dshd-android/evidence/android-dsh-ui.png)）。**结论：Android 本地版必须带 glibc/Linux 用户态，不能只靠 Termux bionic。**
+> **后续实测（2026-11-08，已完成）**：Termux 直跑在启动阶段失败，报 `No usable native binding found for node-addon-require-builtin-android-arm64`；dsh 没有 Android native binding。改用 **PRoot Debian + 官方 Linux Node 24** 后，dsh 0.2.2-rc.1 成功启动，token 换 cookie，Android 浏览器加载完整 UI（早期截图 `evidence/android-dsh-ui.png` 未随公开仓库发布）。**结论：Android 本地版必须带 glibc/Linux 用户态，不能只靠 Termux bionic。**
 
 ---
 

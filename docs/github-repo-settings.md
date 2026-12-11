@@ -46,8 +46,8 @@ The release workflow creates tags/releases; do not let pull requests create them
 
 ## Releases
 
-- `v0.3.2` is the production-signed release.
-- `rootfs-0.3.2` contains the sanitized runtime source for reproducible builds.
+- `v0.3.4` is the current production-signed release (0.3.2/0.3.3 are kept for history).
+- Rootfs is built from `ubuntu:26.04` by `scripts/build-rootfs-source.sh`; `rootfs-0.3.2` is the legacy extracted asset.
 - Old `v0.3.2-full-debug` was removed.
 - Never upload a local APK; use **Actions → Full APK release**.
 

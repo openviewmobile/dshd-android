@@ -9,7 +9,7 @@ The embedded runtime image and APK bundle the following components:
 - Cortex, Apache License 2.0. Includes a modified copy of
   `scripts/patch-bootstrap-ld.py` for Android seccomp/loader compatibility.
 - Node.js, MIT License and the licenses of its bundled dependencies.
-- Ubuntu 24.04 userland packages, under their respective licenses
+- Ubuntu 26.04 userland packages, under their respective licenses
   (including GPL, LGPL, MIT, BSD and Apache-2.0). See docs/third-party.md.
 - PDF.js / pdfjs-dist, Apache License 2.0.
 - xterm.js, MIT License.

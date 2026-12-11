@@ -7,6 +7,9 @@ on:
       - '.github/workflows/build-rootfs-source.yml'
       - 'scripts/build-rootfs-source.sh'
       - 'scripts/cortex/**'
+      - 'scripts/patch-rootfs-*.sh'
+      - 'scripts/install-bridge-plugin.sh'
+      - 'rootfs/**'
 
 permissions:
   contents: read
@@ -14,12 +17,13 @@ permissions:
 jobs:
   build-rootfs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       # GitHub runners use upstream mirrors; local builds default to CN mirrors.
       UBUNTU_IMAGE: ubuntu:26.04
       HOOK_IMAGE: ubuntu:24.04
       UBUNTU_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+      DOCKER_DNS: 8.8.8.8 1.1.1.1
       NODE_MIRROR: https://nodejs.org/dist
       NPM_REGISTRY: https://registry.npmjs.org
     steps:
@@ -34,6 +38,20 @@ jobs:
           scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz
           sha256sum dist/dshd-rootfs-source.tar.xz > dist/dshd-rootfs-source.tar.xz.sha256
           cat dist/dshd-rootfs-source.tar.xz.sha256
+
+      - name: Verify rootfs contents
+        run: |
+          ROOTFS=dist/dshd-rootfs-source.tar.xz
+          xz -t "$ROOTFS"
+          tar -tf "$ROOTFS" > "$RUNNER_TEMP/rootfs.list"
+          for required in \
+            ./opt/node24/bin/node \
+            ./opt/node24/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
+            ./opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-android-bridge/package.json \
+            ./usr/lib/ld-linux-aarch64.so.1; do
+            grep -qxF "$required" "$RUNNER_TEMP/rootfs.list" || {
+              echo "rootfs is missing $required" >&2; exit 2; }
+          done
 
       - name: Upload rootfs artifact
         uses: actions/upload-artifact@v4

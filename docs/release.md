@@ -8,7 +8,9 @@
 # debug
 scripts/build-apk.sh
 
-# release：默认内置 fixed22-nativepdf rootfs，必须提供仓库外的 keystore
+# release：先构建 rootfs，再嵌入并签名
+scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz
+DSHD_EMBED_ROOTFS="$PWD/dist/dshd-rootfs-source.tar.xz" \
 DSHD_KEYSTORE=/secure/release.jks \
 DSHD_KEYSTORE_PASSWORD=... \
 DSHD_KEY_ALIAS=... \
@@ -21,9 +23,15 @@ DSHD_KEYSTORE_PASSWORD=... DSHD_KEY_ALIAS=... DSHD_KEY_PASSWORD=... \
 scripts/build-release-apk.sh
 ```
 
-默认输入是 `dist/dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf.tar.xz`；
-可用 `DSHD_EMBED_ROOTFS=/path/to/rootfs.tar.xz` 覆盖。构建会把 xz 以
-`assets/rootfs.tar.xz` 存入 APK（不再二次压缩），APK 约 144 MB。
+0.3.4 起 rootfs 由 `scripts/build-rootfs-source.sh` 从 `ubuntu:26.04` 构建，
+默认输出 `dist/dshd-rootfs-source.tar.xz`；`build-release-apk.sh` 只负责嵌入和
+签名。可用 `DSHD_EMBED_ROOTFS=/path/to/rootfs.tar.xz` 覆盖。构建会把 xz 以
+`assets/rootfs.tar.xz` 存入 APK（不再二次压缩），APK 约 146 MB。
+
+编译 SDK 为 Android 17.2（API 37.2），`minSdk`/`targetSdk` 保持 28：
+`targetSdk 28` 是“从 App 私有目录执行 glibc rootfs”的硬约束，不要跟随编译 SDK 上调。
+需要在 release 包上跑 WebView DevTools E2E 时，额外设置
+`DSHD_WEBVIEW_DEBUG=true`；正式包默认关闭。
 
 如果仍要做外部 rootfs 下载/更新，可同时提供：
 
@@ -39,16 +47,15 @@ scripts/build-release-apk.sh
 
 生产 APK 由 GitHub Actions 构建和签名，发布在：
 
-<https://github.com/openviewmobile/dshd-android/releases/tag/v0.3.3>
+<https://github.com/openviewmobile/dshd-android/releases/tag/v0.3.4>
 
 | 发布资产 | 大小 | SHA-256 |
 |---|---:|---|
-| `dshd-android-release.apk` | 152,755,693 字节 | `031fc5a5c6931268f6582f7f3bab0a2de62c9e95cef27f87f5954c0ed0106292` |
-| `dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf-sanitized.tar.xz` | 149,726,672 字节 | `0c91ec900505963afe6cb7e2240bd0161a1d59bd46dc1a6e3a397c7395b18635` |
+| `dshd-android-release.apk` | 153,197,713 字节 | `56acd586cb8ed6205906dce2045c12e7f9bd75cc56caf61cc4638d9c2806d058` |
 
-0.3.3 使用 fixed22-nativepdf runtime。上面的 rootfs 单独发布在
-<https://github.com/openviewmobile/dshd-android/releases/tag/rootfs-0.3.2>，
-供 `Full APK release` workflow 复现构建。
+0.3.4 的 rootfs 由 `scripts/build-rootfs-source.sh` 从 `ubuntu:26.04` 构建，
+不再依赖单独发布的 rootfs 资产；`Full APK release` workflow 会在 release
+job 内重新构建并内嵌。`publish-rootfs.yml` 仅作为可选的归档发布工具保留。
 
 ## 发布门禁
 
@@ -63,9 +70,9 @@ HTTPS rootfs URL 和 64 位 SHA-256。
 
 ## 当前限制
 
-- 内置 rootfs 使 APK 约 144 MB；每次发版都要传完整 APK。
-- 首次安装需要约 2 GB 峰值空间（APK 144 MB + 解包 rootfs 约 1 GB + 临时树）。
-- 不走 Play；GitHub Release/MDM 侧载。144 MB 在 Play 200 MB base 限制内，但上架政策另评估。
+- 内置 rootfs 使 APK 约 146 MB；每次发版都要传完整 APK。
+- 首次安装需要约 2 GB 峰值空间（APK 146 MB + 解包 rootfs 约 1 GB + 临时树）。
+- 不走 Play；GitHub Release/MDM 侧载。146 MB 在 Play 200 MB base 限制内，但上架政策另评估。
 - 升级覆盖安装已验证；rootfs 迁移会保留用户数据，但进行中的任务仍会中止。
 
 ## 版本与升级
@@ -77,9 +84,12 @@ HTTPS rootfs URL 和 64 位 SHA-256。
 - 内置 rootfs 版本号就是 xz 包的 SHA-256；同一版本二次启动不会重复解包。
 - Release 签名必须固定 keystore；不要把 keystore 或密码提交到仓库。
 
-## rootfs 体积
+## rootfs 体积（0.3.3 及以前）
 
-`fixed22-nativepdf` 在 fixed20-strip 基础上加入 Chromium 92 PDF 客户端补丁和原生 `PdfRenderer` 桥，功能与当前 0.3.3 一致：
+> 0.3.4 起 rootfs 由 `build-rootfs-source.sh` 从 Ubuntu 26.04 构建，以下 fixed22
+> 数据保留为历史对比。
+
+`fixed22-nativepdf` 在 fixed20-strip 基础上加入 Chromium 92 PDF 客户端补丁和原生 `PdfRenderer` 桥，功能与 0.3.3 一致：
 
 - 解包后约 **1.00 GiB**；
 - gzip 包 **276 MB**（fixed18）；xz 包 **150 MB**（fixed18-xz）；
@@ -106,4 +116,4 @@ HTTPS rootfs URL 和 64 位 SHA-256。
 | 去掉 `libreoffice-kit-wasm` | 120 MB | 文档/Office 预览与转换不可用 |
 | 再去掉语音、开发头文件/类型/测试/map | 98 MB | 语音输入、原生模块编译和部分开发诊断不可用 |
 
-结论：**143 MB fixed22-nativepdf 是当前 0.3.3 正式目标**；132 MB fixed20-clean 是历史低带宽包，不含原生 PDF 桥。
+结论：**143 MB fixed22-nativepdf 是 0.3.3 的正式目标**；132 MB fixed20-clean 是历史低带宽包，不含原生 PDF 桥。

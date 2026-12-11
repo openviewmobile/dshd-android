@@ -9,21 +9,27 @@
 >
 > 基础 Ubuntu 镜像本身仍来自 Docker Hub；仓库固定了 Cortex 1.30.2、Node、dsh 版本，
 > 但 Ubuntu apt 包版本仍受构建日期影响。
+>
+> 本地构建默认使用 `--network host` 和 CN DNS（`223.5.5.5`），避免 Docker bridge
+> 的 DNS 在部分网络下无法解析 Ubuntu/Node 源；CI 通过 `DOCKER_DNS` 切到
+> `8.8.8.8 1.1.1.1`。
 
 ## 1. 总览
 
 ```text
-Cortex APK（Apache-2.0）
-  └─ Ubuntu 26.04 arm64 glibc rootfs
-       │  复制到测试机 /data/data/com.dshd.android/files/rootfs
+ubuntu:26.04 (linux/arm64, Docker)
+  + Cortex v1.30.2 hook / extra-rootfs overlay
+       │  apt-get update / upgrade
        ▼
-Node 24 + npm/pnpm + @deepseek-ai/dsh + Android bridge
-       │  兼容补丁（Chromium 92 / mobile / app-boot / fs / attachment）
+Ubuntu 26.04 glibc 2.43 用户态
+       │  Node 24.22.2 + npm 11.19.1 + pnpm 10.34.9
+       │  + @deepseek-ai/dsh 0.2.2-rc.1 + Android bridge
        ▼
-strip + 删非 arm64 预编译 + 删缓存
+兼容补丁（Chromium 92 / mobile / app-boot / fs / attachment）
+       │  strip Node、删非 arm64 预编译、删缓存
        │  scripts/pack-rootfs.sh
        ▼
-fixed22-nativepdf tar.xz（约 143 MB）
+dist/dshd-rootfs-source.tar.xz
        │  DSHD_EMBED_ROOTFS=... scripts/build-release-apk.sh
        ▼
 APK assets/rootfs.tar.xz（xz 原样存储，不再二次压缩）
@@ -216,6 +222,9 @@ Cortex App 首次启动时由 `BootstrapManager` 从 `assets/bootstrap-arm64.tar
 - 安装 `@deepseek-ai/dsh` 及其前端、原生依赖；
 - 加 `xdg-user-dir` shim，让默认 Workspace 指向 `$HOME/Documents`；
 - 安装 `@deepseek-ai/dsh-android-bridge` 插件；
+- Node 在构建主机上先解压，再 `docker cp` 进容器，避免 QEMU 下 GNU tar
+  的 `openat` 兼容问题；容器只负责 apt 和 npm；
+- 安装 `git`、`perl`、`openssh-client` 等 agent 常用工具；
 - 删除测试期的 npm/apt 缓存，避免把本机历史带进发布包。
 
 运行时版本和安装命令现在都写在脚本中：Node 24.22.2、npm 11.19.1、
@@ -294,7 +303,7 @@ tmp/*
 构建时：
 
 ```bash
-DSHD_EMBED_ROOTFS=dist/dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf.tar.xz \
+DSHD_EMBED_ROOTFS=dist/dshd-rootfs-source.tar.xz \
 scripts/build-release-apk.sh
 ```
 
@@ -311,20 +320,18 @@ Gradle 的 `app/build.gradle.kts`：
 
 ## 7. 公开发布的 sanitized rootfs
 
-`rootfs-0.3.2` Release 中的文件：
-
-```text
-dshd-rootfs-arm64-webview-pnpm-appboot-mobile-fixed22-nativepdf-sanitized.tar.xz
-149,726,672 bytes
-SHA-256 0c91ec900505963afe6cb7e2240bd0161a1d59bd46dc1a6e3a397c7395b18635
-```
-
-它不是重新从目录打包，而是由 `.github/workflows/publish-rootfs.yml` 从生产签名
-APK 中提取：
+`Build rootfs from Ubuntu source` workflow 直接上传
+`dshd-rootfs-source.tar.xz` + `.sha256` 作为 workflow artifact；
+`publish-rootfs.yml` 仍可把某个已签名 APK 里的 `assets/rootfs.tar.xz` 抽出来，
+作为可复现构建的 rootfs 资产发布：
 
 ```bash
-unzip -p dshd-android-release.apk assets/rootfs.tar.xz > ...-sanitized.tar.xz
+unzip -p dshd-android-release.apk assets/rootfs.tar.xz > \
+  dshd-rootfs-source-sanitized.tar.xz
 ```
+
+历史资产 `rootfs-0.3.2`（149,726,672 bytes，SHA-256 `0c91ec90…86b35`）来自
+0.3.2 APK；0.3.4 起不再从旧 APK 提取，rootfs 由源码构建生成。
 
 这样公开的 rootfs 与 APK 内置运行时字节一致，可用于复现完整 APK 构建。
 

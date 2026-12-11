@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- Upgrade to Android Gradle Plugin 9.5.3 and Gradle 9.7.1. Kotlin now comes
+  from AGP's built-in Kotlin support; the separate `org.jetbrains.kotlin.android`
+  plugin is no longer applied.
+- Build against Android 17.2 (API 37.2); `targetSdk` stays at 28 because the
+  glibc rootfs is executed from app-private storage.
+- Harden rootfs installs: process-wide single-flight guard, stop the Host before
+  replacing the tree, restore the previous rootfs when the new archive is
+  unusable, reject path/symlink/hardlink traversal, cap archive entries/size,
+  require a 64-hex SHA-256 for downloads and pre-check free space.
+- Recover a killed Host service (`START_STICKY` with a null intent) and guard
+  against stale restart threads; republish the Android bridge credentials before
+  every Host start.
+- WebView hardening: DevTools only in debug/opt-in builds, strict loopback
+  origin check and external links opened outside the WebView.
+- Provider keys that can no longer be decrypted now fall back to the setup form
+  instead of trapping the app.
+- Add JVM tests for tar path rules and provider profile generation.
+- Add the Chromium 92 polyfills required by the dsh 0.2.2-rc.1 frontend
+  (`Promise.withResolvers`, `AbortSignal.any/timeout`, `Object.hasOwn`,
+  `Array.prototype.findLast/findLastIndex`); without them the new rootfs
+  rendered a non-interactive workspace picker.
+- Fix tar long-link metadata (NUL padding) so Ubuntu CA certificate symlinks
+  install correctly; surface rootfs install errors instead of replacing them
+  with the generic setup screen.
+- Rootfs build: install `git`/`perl`, extract Node on the host, use host
+  networking plus configurable DNS, and verify the built archive in CI.
+- Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
+
 ## 0.3.4 — 2026-12-11
 
 - Rootfs base is now built from the official `ubuntu:26.04` Docker image using

@@ -1,5 +1,11 @@
 # DSHD for Android 0.3.4
 
+## Download
+
+| Asset | Size | SHA-256 |
+| --- | --- | --- |
+| `dshd-android-release.apk` (embedded runtime, release-signed) | 153,197,713 bytes | `56acd586cb8ed6205906dce2045c12e7f9bd75cc56caf61cc4638d9c2806d058` |
+
 This release upgrades the embedded Linux base to **Ubuntu 26.04 LTS** and
 rebuilds the rootfs from the official Docker image using the Cortex bootstrap
 method.

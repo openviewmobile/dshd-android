@@ -4,14 +4,14 @@ Thanks for improving DSHD for Android.
 
 ## Development setup
 
-- JDK 17, Android SDK 35, Gradle 8/9.
+- JDK 17, Android SDK 37.2 + build-tools 37.0.0, Gradle 9.7.1 (wrapper).
 - Node.js 22+ for helper scripts (the device runtime is Node 24).
 - An arm64 Android device/emulator with adb. Root is useful for E2E, but not
   required for normal app use.
 
 ```bash
 scripts/build-apk.sh
-adb install -r app/app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 scripts/android-e2e.sh
 ```
 

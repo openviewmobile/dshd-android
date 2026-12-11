@@ -2,7 +2,7 @@
 
 ## 范围
 
-一个**全本地** Android App：默认把 fixed22-nativepdf rootfs（xz 143 MB）内置进 APK，
+一个**全本地** Android App：默认把源码构建的 Ubuntu 26.04 rootfs（xz，约 150 MB）内置进 APK，
 DSHD（DeepSeek Harness Desktop）首次启动自动解包到 App 私有目录；之后由该 glibc 用户态运行官方 Linux Node 24 和
 `dsh` Host，原生 WebView 加载 `dsh web` 前端。外部导入/下载保留为备用路径。
 没有远程 Host、没有伴生客户端。
@@ -26,6 +26,9 @@ DSHD（DeepSeek Harness Desktop）首次启动自动解包到 App 私有目录�
    是否包含 loader、Node 和 dsh `bin.js`。
 2. 内置版且没有 rootfs 时，直接从 `assets/rootfs.tar.xz` 流式解包；内置包存在但
    `files/rootfs.version` 不一致时，先备份用户 home 数据，替换 rootfs 后再恢复。
+   安装由 `RootfsInstaller` 的进程级单飞保护串行化：替换前先停 Host，解包到
+   `rootfs.importing.*`，校验 `isReady` 失败时删除新树并还原 `rootfs.old.*`。
+   解包拒绝绝对路径、`..`、穿越 rootfs 的符号链接/硬链接，并限制条目数与解压总量。
 3. 没有内置包或导入失败时，进入原生首启页：HTTP(S) 下载或 SAF 导入。
 4. 没有 Provider 时显示原生表单，写入 rootfs 内的 `cordis.patch.yml`；key 单独加密。
 5. `HostKeepAliveService` 通过 rootfs 的 `ld-linux-aarch64.so.1` 启动 Node，设置
@@ -58,8 +61,9 @@ DSHD（DeepSeek Harness Desktop）首次启动自动解包到 App 私有目录�
 
 设备 WebView 为 Chromium 92，前端需要：
 
-- polyfill：`Promise.withResolvers`、`Object.hasOwn`、`AbortSignal.any/timeout`、
-  `Array.prototype.toSorted/toReversed/toSpliced/with` 等；
+- polyfill：`Promise.try`、`Promise.withResolvers`、`Object.hasOwn`、
+  `AbortSignal.any/timeout`、`Array.prototype.toSorted/toReversed/toSpliced/with`、
+  `findLast/findLastIndex` 等；
 - Babel 将 class static block 等语法转译到 chrome92；
 - 插件 `client.js` 也在入口页 polyfill 生效后加载。
 
@@ -81,4 +85,8 @@ PDF 页面不走 Chromium 92 的 PDF.js worker 字体链路：`PdfBridge` 用平
   无障碍、设备管理员等高风险权限。
 - Provider key 不写入源码/仓库；release 构建使用仓库外的 keystore。
 - `targetSdk 28` 是 Cortex rootfs 兼容选择，不上 Play；通过 GitHub/APK 侧载。
-- Host token 只在本机 loopback 使用；WebView 不接受任意外部 URL。
+- Host token 只在本机 loopback 使用；WebView 只允许加载 Host 的
+  `scheme://host:port`，其他 http(s)/mailto 链接交给系统浏览器，`file:`、
+  `content:`、`javascript:` 等一律拦截。
+- WebView DevTools 只在 debug 包或 `DSHD_WEBVIEW_DEBUG=true` 的 E2E 构建中开启；
+  正式包默认关闭，避免通过 adb 注入页面脚本读取会话或本地桥。

@@ -30,6 +30,14 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.3.5 — 2026-12-11
+
+- Merge the 0.3.4 runtime hardening work: rootfs install single-flight and
+  rollback, tar path traversal protection, Chromium 92 polyfills, Host
+  recovery, WebView origin/debug hardening and JVM tests.
+- AGP 9.5.3 / Gradle 9.7.1 / compileSdk 37.2.
+- versionCode 8.
+
 ## 0.3.4 — 2026-12-11
 
 - Rootfs base is now built from the official `ubuntu:26.04` Docker image using

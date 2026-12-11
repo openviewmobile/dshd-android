@@ -16,6 +16,7 @@ This directory contains the detailed engineering notes. Pages marked
 | [release.md](release.md) (Chinese) | Build, signing, rootfs hosting, release gates |
 | [full-release.md](full-release.md) | GitHub Actions full embedded-rootfs release |
 | [rootfs-build.md](rootfs-build.md) | Rootfs build chain from Ubuntu 26.04, patches and reproducibility |
+| [release-notes-0.3.5.md](release-notes-0.3.5.md) | 0.3.5 release notes |
 | [release-notes-0.3.4.md](release-notes-0.3.4.md) | 0.3.4 Ubuntu 26.04 runtime release notes |
 | [release-notes-0.3.3.md](release-notes-0.3.3.md) | 0.3.3 Kotlin release notes and checksums |
 | [release-notes-0.3.2.md](release-notes-0.3.2.md) | 0.3.2 release notes and checksums |

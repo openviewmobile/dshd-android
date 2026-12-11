@@ -56,8 +56,8 @@ android {
     applicationId = "com.dshd.android"
     minSdk = 28
     targetSdk = 28
-    versionCode = 7
-    versionName = "0.3.4"
+    versionCode = 8
+    versionName = "0.3.5"
     buildConfigField("String", "ROOTFS_URL", "\"${System.getenv("DSHD_ROOTFS_URL") ?: ""}\"")
     buildConfigField("String", "ROOTFS_SHA256", "\"${System.getenv("DSHD_ROOTFS_SHA256") ?: ""}\"")
     buildConfigField("boolean", "ROOTFS_EMBEDDED", embedRootfs.toString())

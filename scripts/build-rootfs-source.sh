@@ -187,7 +187,7 @@ sed -i.bak "s#__NPM_REGISTRY__#${NPM_REGISTRY}#g" "$OV/home/.npmrc" && rm -f "$O
 
 echo "== Build Ubuntu $UBUNTU_VERSION rootfs =="
 CID="$(docker create --platform "$DOCKER_PLATFORM" ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
-  -v ":/repo:ro"  sleep 3600)"
+  -v "$ROOT:/repo:ro" "$UBUNTU_IMAGE" sleep 3600)"
 cleanup_cid() { docker rm -f "$CID" >/dev/null 2>&1 || true; }
 trap 'cleanup_cid; rm -rf "$TMP"' EXIT
 docker cp "$OV/." "$CID:/"

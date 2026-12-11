@@ -44,6 +44,152 @@ App 私有 files/rootfs
 `scripts/install-cortex-rootfs.sh` 做的是复制和初始修补，不负责从 Ubuntu 镜像
 创建这个基础 rootfs。
 
+
+## 2.1 Cortex 基础 rootfs 的上游构建方式
+
+DSHD 的 base 来自 **Cortex v1.26.50**（Ubuntu 24.04 LTS / glibc 2.39）。
+Cortex 不是用 `debootstrap` 手搓一个最小系统，而是在 GitHub Actions 里用
+**官方 Ubuntu Docker 镜像 + 多架构 QEMU + 额外 overlay** 生成 bootstrap：
+
+```text
+ubuntu:24.04 (linux/arm64, linux/arm/v7)
+  + extra-rootfs overlay
+  + libcortex-hook.so
+  → apt-get update / upgrade
+  → 清理 apt/dpkg 缓存
+  → docker export
+  → patch-bootstrap-ld.py
+  → zstd -19
+  → bootstrap-arm64.tar.zst
+  → 放进 Cortex APK 的 assets/
+```
+
+### 2.1.1 编译 Cortex hook
+
+Cortex 先交叉编译两个 `libcortex-hook`：
+
+- `aarch64-linux-gnu-gcc` → `libcortex-hook-arm64.so`
+- `arm-linux-gnueabihf-gcc` → `libcortex-hook-arm.so`
+
+hook 是 ELF 的 `LD_PRELOAD` 库，负责把 `/usr`、`/etc`、`/home` 等逻辑路径
+重定向到 App 私有目录。CI 会检查 16 KB page alignment 和 glibc 版本上限
+（v1.26.50 是 `<= 2.39`）。
+
+### 2.1.2 准备 extra-rootfs overlay
+
+在 `docker cp` 之前，CI 先构造一个 `extra-rootfs/`，内容包括：
+
+- **APT**：`APT::Sandbox::User "root"`、关闭 APT seccomp、强制 IPv4、
+  禁用翻译/语言包；
+- **Ubuntu ports 源**：`noble`、`noble-updates`、`noble-backports`、
+  `noble-security`；
+- **包版本 pin**：把 `libc6`、`libc-bin`、`libc-dev-bin`、`locales` 固定住，
+  防止 apt 升级到与 Android seccomp 不兼容的版本；
+- **CA 证书**：`cacert.pem` + 多个 `cert.pem`/`ca-bundle.crt` 路径；
+- **Ubuntu keyring**：archive/cloudimage/removed-keys 等 `.gpg`；
+- **dpkg 表**：`cputable`、`tupletable`、`triplettable`；
+- **系统配置**：`/etc/passwd`、`/etc/group`、`hosts`、`resolv.conf`、
+  `nsswitch.conf`、`/etc/profile.d/01cortex.sh`；
+- **容器维护工具 stub**：`ldconfig`、`start-stop-daemon`、`policy-rc.d`、
+  `systemd-*` 等，避免容器内脚本在 Android 上做不该做的事；
+- **Cortex 服务包装**：`scripts/setup-extra-rootfs.sh` 写入
+  `/usr/local/bin/service`、autostart 等。
+
+这些 overlay 决定了 rootfs 在 Android 上能不能跑、apt 能不能用、以及哪些
+libc 包不能被升级。
+
+### 2.1.3 在官方 Ubuntu 容器里更新
+
+核心命令对应 v1.26.50 的 workflow：
+
+```bash
+docker pull --platform linux/arm64 ubuntu:24.04
+CID=$(docker create --platform linux/arm64 ubuntu:24.04 sleep 1800)
+
+docker cp libcortex-hook-arm64.so "$CID":/usr/lib/libcortex-hook.so
+docker cp extra-rootfs/. "$CID":/
+docker start "$CID"
+
+docker exec "$CID" apt-get update
+docker exec "$CID" apt-get -y --no-install-recommends upgrade
+docker exec "$CID" apt-get clean
+```
+
+随后清理：
+
+- `/var/cache/apt/archives/*.deb`
+- `/tmp/*`
+- `/var/lib/apt/lists` 下的 `*_Packages`
+- apt/dpkg lock 文件
+
+最后：
+
+```bash
+docker stop "$CID"
+docker export "$CID" > app/src/main/assets/bootstrap-arm64.tar
+```
+
+`docker export` 导出的是容器**扁平化 rootfs**，不是 Docker image；这正是
+Cortex 需要塞进 APK 的 bootstrap tar。
+
+### 2.1.4 patch-bootstrap-ld.py
+
+导出的 tar 还不能直接在 Android 上跑。`scripts/patch-bootstrap-ld.py` 做三件关键事：
+
+1. **绕过 Android seccomp 不支持的 syscall**
+   - `set_robust_list`：改成 NOP；
+   - `clone3`：改成返回 `ENOSYS`；
+   - `rseq`：改成返回 `ENOSYS`。
+   这些补丁同时扫 ELF 的可执行段，覆盖 glibc 和一些静态/动态二进制。
+
+2. **去掉 `/home/ubuntu`，把绝对符号链接改成相对链接**
+   避免 Docker 基础镜像里的用户目录和绝对路径在 Android 上出错。
+
+3. **在 dpkg status 中 hold 住 libc 相关包**
+   - `libc6`
+   - `libc-bin`
+   - `libc-dev-bin`
+   - `locales`
+   这样用户之后 `apt upgrade` 时不会把 Cortex 补过的 glibc 升回不兼容版本。
+
+### 2.1.5 zstd 压缩和 APK 内置
+
+```bash
+zstd -19 -T0 --rm -f \
+  app/src/main/assets/bootstrap-arm64.tar \
+  -o app/src/main/assets/bootstrap-arm64.tar.zst
+```
+
+Cortex 把所有架构的 bootstrap 放进 APK assets；发布时再按 APK 架构裁掉另一
+架构的 asset，并用 `zipalign`/`apksigner` 处理。
+
+Cortex App 首次启动时由 `BootstrapManager` 从 `assets/bootstrap-arm64.tar.zst`
+解包，设置 owner/mode，然后写入 `.cortex_version`。
+
+### 2.1.6 版本差异与可复现性
+
+- DSHD 使用的是 **Cortex v1.26.50** 的 Ubuntu 24.04 rootfs；
+- Cortex 当前 main 已切到 **Ubuntu 26.04 LTS / glibc 2.43**，构建流程类似，
+  但基础镜像、包版本和 pin 规则已经变化；
+- 上游只用 `ubuntu:24.04` 标签，没有 pin 到 image digest；
+- `apt-get update/upgrade` 的包版本随时间变化，没有 Ubuntu snapshot 日期；
+- 因此即使同一份 workflow，不同日期构建出的 rootfs 也可能不同。
+
+这也是为什么 DSHD 记录的是 **具体 rootfs 归档 SHA-256**，而不是一句
+“Ubuntu 24.04”。
+
+上游参考：
+
+- Cortex 仓库：<https://github.com/ssfuisu/cortex>
+- v1.26.50 workflow：  
+  <https://github.com/ssfuisu/cortex/blob/v1.26.50/.github/workflows/build-release.yml>
+- linker/status patch：  
+  <https://github.com/ssfuisu/cortex/blob/v1.26.50/scripts/patch-bootstrap-ld.py>
+- extra-rootfs：  
+  <https://github.com/ssfuisu/cortex/blob/v1.26.50/scripts/setup-extra-rootfs.sh>
+- 启动解包逻辑：  
+  <https://github.com/ssfuisu/cortex/blob/v1.26.50/app/src/main/java/org/cortex/terminal/runtime/BootstrapManager.kt>
+
 ## 3. Runtime Provision（历史步骤，未完全脚本化）
 
 在 Cortex 终端中把运行时装进 rootfs，最终目录：

@@ -20,3 +20,7 @@ Ubuntu 26.04 / Cortex 1.30.2 rootfs pipeline.
 
 The APK is built and signed by GitHub Actions from the source-built Ubuntu
 26.04 rootfs. No local APK is uploaded.
+
+- Asset: `dshd-android-release.apk`
+- Size: 166,248,367 bytes
+- SHA-256: `46bb733c19581195cfb64db76aa8641526b0b1100c888a8aec69c61e91cc870b`

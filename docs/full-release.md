@@ -26,7 +26,7 @@ v1.30.2, Ubuntu 26.04, Node 24.22.2, npm 11.19.1, pnpm 10.34.9 and dsh 0.2.2-rc.
 ## Run
 
 From GitHub: **Actions → Full APK release → Run workflow**. Enter the release
-tag (for example `v0.3.4`). The workflow refuses to run when the tag does not
+tag (for example `v0.3.5`). The workflow refuses to run when the tag does not
 match `versionName` in `app/build.gradle.kts` or does not exist on `origin`.
 It also refuses to replace an APK already attached to that release unless
 `allow_overwrite` is enabled, so bump `versionCode` / `versionName` and create a

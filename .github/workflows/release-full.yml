@@ -15,6 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      # GitHub-hosted runner uses upstream mirrors; local script defaults to CN mirrors.
+      UBUNTU_IMAGE: ubuntu:26.04
+      HOOK_IMAGE: ubuntu:24.04
+      UBUNTU_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+      NODE_MIRROR: https://nodejs.org/dist
+      NPM_REGISTRY: https://registry.npmjs.org
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -50,7 +56,7 @@ jobs:
           test -n "$ANDROID_KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS secret is required"; exit 2; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD secret is required"; exit 2; }
 
-      - name: Build rootfs from Ubuntu 24.04 source
+      - name: Build rootfs from Ubuntu 26.04 source
         run: |
           chmod +x scripts/build-rootfs-source.sh
           scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz

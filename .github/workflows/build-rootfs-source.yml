@@ -15,13 +15,20 @@ jobs:
   build-rootfs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # GitHub runners use upstream mirrors; local builds default to CN mirrors.
+      UBUNTU_IMAGE: ubuntu:26.04
+      HOOK_IMAGE: ubuntu:24.04
+      UBUNTU_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+      NODE_MIRROR: https://nodejs.org/dist
+      NPM_REGISTRY: https://registry.npmjs.org
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up QEMU for arm64 Docker
         uses: docker/setup-qemu-action@v3
 
-      - name: Build rootfs from Ubuntu 24.04
+      - name: Build rootfs from Ubuntu 26.04
         run: |
           chmod +x scripts/build-rootfs-source.sh
           scripts/build-rootfs-source.sh dist/dshd-rootfs-source.tar.xz

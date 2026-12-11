@@ -34,4 +34,4 @@ COPYFILE_DISABLE=1 tar --no-xattrs \
   --exclude='./tmp/*' \
   -cf - -C "$SRC" . | "${COMPRESS[@]}" > "$OUT"
 ls -lh "$OUT"
-shasum -a 256 "$OUT"
+sha256sum "$OUT" 2>/dev/null || shasum -a 256 "$OUT"

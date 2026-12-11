@@ -1,9 +1,11 @@
 pluginManagement {
   repositories {
-    // Domestic mirrors first; Maven Central has rate-limited GitHub runners.
-    maven { url = uri("https://maven.aliyun.com/repository/google") }
-    maven { url = uri("https://maven.aliyun.com/repository/central") }
-    maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+    // Local builds default to CN mirrors; GitHub Actions stays on upstream.
+    if (System.getenv("GITHUB_ACTIONS") != "true" && System.getenv("DSHD_CN_MIRRORS") != "0") {
+      maven { url = uri("https://maven.aliyun.com/repository/google") }
+      maven { url = uri("https://maven.aliyun.com/repository/central") }
+      maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+    }
     google()
     mavenCentral()
     gradlePluginPortal()
@@ -13,8 +15,10 @@ pluginManagement {
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
-    maven { url = uri("https://maven.aliyun.com/repository/google") }
-    maven { url = uri("https://maven.aliyun.com/repository/central") }
+    if (System.getenv("GITHUB_ACTIONS") != "true" && System.getenv("DSHD_CN_MIRRORS") != "0") {
+      maven { url = uri("https://maven.aliyun.com/repository/google") }
+      maven { url = uri("https://maven.aliyun.com/repository/central") }
+    }
     google()
     mavenCentral()
   }

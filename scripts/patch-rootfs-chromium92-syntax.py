@@ -51,12 +51,25 @@ def patch_clients(rootfs: Path) -> None:
         js.write_text(SHIM + text)
         print('patched AbortSignal shim:', js)
 
+
+def patch_welcome_notice(rootfs: Path) -> None:
+    js = (rootfs / 'opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/'
+          '@deepseek-ai/dsh-client-ui-settings-models/lib/client.js')
+    if not js.is_file():
+        return
+    text = js.read_text()
+    old = 'function WelcomeNotice(props) {'
+    if old in text and 'function WelcomeNotice(props) { return null;' not in text:
+        js.write_text(text.replace(old, old + ' return null;', 1))
+        print('disabled blocking welcome notice:', js)
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit('usage: patch-rootfs-chromium92-syntax.py <rootfs-dir>')
     rootfs = Path(sys.argv[1])
     patch_frontend(rootfs)
     patch_clients(rootfs)
+    patch_welcome_notice(rootfs)
 
 if __name__ == '__main__':
     main()

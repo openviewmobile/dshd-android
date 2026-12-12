@@ -30,6 +30,13 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.3.7 — 2026-12-12
+
+- Disable the legacy dsh WelcomeNotice modal that blocked touch input on the
+  Huawei WebView 12 build.
+- Keep the Chromium 92 static-block / AbortSignal / cache fixes from 0.3.6.
+- versionCode 10.
+
 ## 0.3.6 — 2026-12-12
 
 - Fix Chromium 92 / Huawei WebView 12 frontend compatibility: replace ES2022

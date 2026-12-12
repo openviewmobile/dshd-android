@@ -30,6 +30,16 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.3.6 — 2026-12-12
+
+- Fix Chromium 92 / Huawei WebView 12 frontend compatibility: replace ES2022
+  class static blocks, add `AbortSignal.throwIfAborted`, and shim the API
+  gateway browser client.
+- Clear WebView cache/history after a rootfs upgrade so the new frontend is
+  not masked by the previous cached page.
+- Rebuild the rootfs from the fixed Ubuntu 26.04 source pipeline.
+- versionCode 9.
+
 ## 0.3.5 — 2026-12-11
 
 - Merge the 0.3.4 runtime hardening work: rootfs install single-flight and

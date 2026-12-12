@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Make the pinned dsh frontend runnable on Chromium 92 (Huawei WebView 12).
+
+- Replace ES2022 class static blocks in the main Vite bundle.
+- Add AbortSignal.throwIfAborted to browser plugin clients that use it.
+
+This is intentionally narrow: DSHD pins dsh 0.2.2-rc.1 and validates the
+resulting frontend on the physical Huawei WebView.
+"""
+from __future__ import annotations
+import sys
+from pathlib import Path
+
+SHIM = (
+    'if (typeof AbortSignal !== "undefined" && !AbortSignal.prototype.throwIfAborted) '
+    '{ Object.defineProperty(AbortSignal.prototype, "throwIfAborted", '
+    '{ configurable: true, writable: true, value: function () '
+    '{ if (this.aborted) throw this.reason; } }); }\n'
+)
+SHIM_MARKER = '!AbortSignal.prototype.throwIfAborted'
+
+REPLACEMENTS = {
+    'static{for(const t of["error","info","warn","debug"])G8.prototype[t]=function(...r){return this()[t](...r)}}':
+    'static __cortexInit=(()=>{for(const t of["error","info","warn","debug"])G8.prototype[t]=function(...r){return this()[t](...r)}})();',
+    'static{Hs.is[Symbol.toPrimitive]=()=>Symbol.for("cordis.is"),Hs.prototype[Hs.is]=!0}':
+    'static __cortexInit=(()=>{Hs.is[Symbol.toPrimitive]=()=>Symbol.for("cordis.is"),Hs.prototype[Hs.is]=!0})();',
+}
+
+def patch_frontend(rootfs: Path) -> None:
+    frontend = rootfs / 'opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist'
+    for js in frontend.rglob('*.js'):
+        text = js.read_text(errors='ignore')
+        changed = False
+        for old, new in REPLACEMENTS.items():
+            if old in text:
+                text = text.replace(old, new)
+                changed = True
+        if changed:
+            js.write_text(text)
+            print('patched legacy static block:', js)
+
+def patch_clients(rootfs: Path) -> None:
+    modules = rootfs / 'opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules'
+    for js in modules.glob('@deepseek-ai/**/lib/client.browser.js'):
+        try:
+            text = js.read_text()
+        except OSError:
+            continue
+        if 'throwIfAborted' not in text or SHIM_MARKER in text:
+            continue
+        js.write_text(SHIM + text)
+        print('patched AbortSignal shim:', js)
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        raise SystemExit('usage: patch-rootfs-chromium92-syntax.py <rootfs-dir>')
+    rootfs = Path(sys.argv[1])
+    patch_frontend(rootfs)
+    patch_clients(rootfs)
+
+if __name__ == '__main__':
+    main()

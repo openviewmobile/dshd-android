@@ -1022,7 +1022,11 @@ class MainActivity : Activity() {
           }
         }
         writeRootfsVersion("external")
-        runOnUiThread { startHostOrSetup() }
+        runOnUiThread {
+            webView?.clearCache(true)
+            webView?.clearHistory()
+            startHostOrSetup()
+          }
       } catch (error: Exception) {
         Log.e(TAG, "rootfs import failed", error)
         runOnUiThread {
@@ -1071,7 +1075,11 @@ class MainActivity : Activity() {
         }
         writeRootfsVersion("external")
         archive.delete()
-        runOnUiThread { startHostOrSetup() }
+        runOnUiThread {
+            webView?.clearCache(true)
+            webView?.clearHistory()
+            startHostOrSetup()
+          }
       } catch (error: Exception) {
         Log.e(TAG, "rootfs download failed", error)
         archive.delete()
@@ -1104,7 +1112,11 @@ class MainActivity : Activity() {
           }
         }
         writeRootfsVersion("external")
-        runOnUiThread { startHostOrSetup() }
+        runOnUiThread {
+            webView?.clearCache(true)
+            webView?.clearHistory()
+            startHostOrSetup()
+          }
       } catch (error: Exception) {
         Log.e(TAG, "rootfs import failed", error)
         runOnUiThread {
@@ -1142,7 +1154,11 @@ class MainActivity : Activity() {
         if (backup != null) restoreUserData(backup)
         writeRootfsVersion(BuildConfig.ROOTFS_VERSION)
         RootfsInstaller.deleteTree(backup)
-        runOnUiThread { startHostOrSetup() }
+        runOnUiThread {
+            webView?.clearCache(true)
+            webView?.clearHistory()
+            startHostOrSetup()
+          }
       } catch (error: Exception) {
         Log.e(TAG, "bundled rootfs install failed", error)
         val finalPreserve = preserve

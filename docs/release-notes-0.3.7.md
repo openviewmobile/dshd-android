@@ -17,3 +17,9 @@ Huawei WebView 12 phone.
 - Chat composer, agent response, terminal, permissions and storage dialogs
   verified.
 - `scripts/android-e2e.sh`: 4/4 PASS on the fixed rootfs.
+
+## Artifact
+
+- Asset: `dshd-android-release.apk`
+- Size: 166,796,271 bytes
+- SHA-256: `06de78a72069491922342fe44bd224be20b2aa1b9bb35e1e5f7c6739e1bd8c81`

@@ -14,11 +14,11 @@ DSHD packages a complete Linux runtime, Node.js, the DeepSeek Harness host and
 its web UI into one APK. It runs on the phone itself: no PC, no root, no Termux,
 no separate Linux installer.
 
-> **Current download:** `0.3.5` with the full embedded runtime, built by GitHub
+> **Current download:** `0.3.6` with the full embedded runtime, built by GitHub
 > Actions. This build is **production-signed** with the DSHD release key.
 >
 > APK: **166 MB** · SHA-256:
-> `46bb733c19581195cfb64db76aa8641526b0b1100c888a8aec69c61e91cc870b`
+> `7a442fea8209cf49cde5ca8885808947989e7780dfcde32729131d9bd5294961`
 > · [checksum file](https://github.com/openviewmobile/dshd-android/releases/latest/download/dshd-android-release.apk.sha256)
 
 ## What you get

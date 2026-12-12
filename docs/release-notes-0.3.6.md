@@ -16,3 +16,9 @@ on the physical LGE-AN10 test phone.
 - `ktlintCheck`, `detekt`, unit tests and debug/release builds pass.
 - Physical phone: fresh rootfs unpack, provider, chat UI and terminal verified.
 - `scripts/android-e2e.sh`: 4/4 PASS on the physical phone.
+
+## Artifact
+
+- Asset: `dshd-android-release.apk`
+- Size: 166,254,163 bytes
+- SHA-256: `7a442fea8209cf49cde5ca8885808947989e7780dfcde32729131d9bd5294961`

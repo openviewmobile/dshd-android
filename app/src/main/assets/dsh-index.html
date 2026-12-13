@@ -34,6 +34,7 @@ if (!("inert" in HTMLElement.prototype)) {
 if (!AbortSignal.any) AbortSignal.any = function (signals) { var controller = new AbortController(); function abort(event) { controller.abort(event.target && event.target.reason); } for (var i = 0; i < signals.length; i++) { var signal = signals[i]; if (signal.aborted) { controller.abort(signal.reason); break; } signal.addEventListener("abort", abort); } return controller.signal; };
 if (!AbortSignal.prototype.throwIfAborted) Object.defineProperty(AbortSignal.prototype, "throwIfAborted", { configurable: true, writable: true, value: function () { if (this.aborted) throw this.reason; } });
 if (!AbortSignal.timeout) AbortSignal.timeout = function (ms) { var controller = new AbortController(); setTimeout(function () { controller.abort(new DOMException("The operation timed out.", "TimeoutError")); }, ms); return controller.signal; };
+if (!URL.canParse) URL.canParse = function (url, base) { try { new URL(url, base); return true; } catch (e) { return false; } };
 if (!RegExp.escape) RegExp.escape = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
 if (typeof globalThis.Iterator === 'undefined') { globalThis.Iterator = function Iterator() {}; globalThis.Iterator.prototype[Symbol.iterator] = function () { return this; }; }
 if (!Uint8Array.fromBase64) Uint8Array.fromBase64 = function (s) { var b = atob(s); var a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };

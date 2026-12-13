@@ -13,3 +13,9 @@ now installed in the rootfs.
 - Physical phone: `dshd-test.docx` rendered correctly through LibreOfficeKit
   wasm to PDF.
 - Android versionCode 12.
+
+## Artifact
+
+- Asset: `dshd-android-release.apk`
+- Size: 167,497,283 bytes
+- SHA-256: `5e07f1383689532b18b1d8473dae086d29a9247d11078fa14b289790277cfb1d`

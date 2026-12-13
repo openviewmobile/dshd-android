@@ -30,6 +30,13 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.3.9 — 2026-12-13
+
+- Add DejaVu fonts to the source-built rootfs so LibreOffice wasm can render
+  Office documents.
+- Verified `.docx` preview on the physical phone.
+- versionCode 12.
+
 ## 0.3.8 — 2026-12-13
 
 - Add an `HTMLElement.inert` polyfill for Chromium 92.

@@ -223,7 +223,7 @@ if [ "$UBUNTU_VERSION" = "26.04" ]; then
   apt-get -y --allow-remove-essential purge rust-coreutils || true
 fi
 apt-get install -y --no-install-recommends \
-  ca-certificates curl xz-utils libstdc++6 openssh-client procps binutils \
+  ca-certificates curl xz-utils libstdc++6 openssh-client procps binutils fonts-dejavu-core \
   git perl
 apt-get -y upgrade
 ln -sf /opt/node24/bin/node /usr/local/bin/node

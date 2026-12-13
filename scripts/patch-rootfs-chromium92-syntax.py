@@ -58,10 +58,21 @@ def patch_welcome_notice(rootfs: Path) -> None:
     if not js.is_file():
         return
     text = js.read_text()
-    old = 'function WelcomeNotice(props) {'
-    if old in text and 'function WelcomeNotice(props) { return null;' not in text:
-        js.write_text(text.replace(old, old + ' return null;', 1))
-        print('disabled blocking welcome notice:', js)
+    text = text.replace('function WelcomeNotice(props) { return null;', 'function WelcomeNotice(props) {', 1)
+    old = 'const acknowledge = async () => {\n\t\t\t\tif (await controller.acknowledge()) finish();\n\t\t\t};'
+    new_block = ('const acknowledge = async () => {\n'
+                 '\t\t\t\tlet acknowledged = false;\n'
+                 '\t\t\t\ttry {\n'
+                 '\t\t\t\t\tacknowledged = await Promise.race([controller.acknowledge(), new Promise((resolve) => setTimeout(() => resolve(false), 5000))]);\n'
+                 '\t\t\t\t} catch (error) {\n'
+                 '\t\t\t\t\tconsole.warn("welcome notice acknowledgement failed", error);\n'
+                 '\t\t\t\t}\n'
+                 '\t\t\t\tfinish();\n'
+                 '\t\t\t};')
+    if old in text:
+        text = text.replace(old, new_block, 1)
+        js.write_text(text)
+        print('patched welcome notice acknowledgement:', js)
 
 def main() -> None:
     if len(sys.argv) != 2:

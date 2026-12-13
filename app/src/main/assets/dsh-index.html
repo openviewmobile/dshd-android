@@ -17,6 +17,20 @@ if (!Promise.withResolvers) Promise.withResolvers = function () { var resolve, r
 if (!Object.hasOwn) Object.hasOwn = function (object, key) { return Object.prototype.hasOwnProperty.call(object, key); };
 if (!Array.prototype.findLast) Object.defineProperty(Array.prototype, "findLast", { configurable: true, writable: true, value: function (fn, thisArg) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(thisArg, this[i], i, this)) return this[i]; } return void 0; } });
 if (!Array.prototype.findLastIndex) Object.defineProperty(Array.prototype, "findLastIndex", { configurable: true, writable: true, value: function (fn, thisArg) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(thisArg, this[i], i, this)) return i; } return -1; } });
+/* Chromium 92 lacks HTMLElement.inert; keep the onboarding modal usable. */
+if (!("inert" in HTMLElement.prototype)) {
+  Object.defineProperty(HTMLElement.prototype, "inert", {
+    configurable: true,
+    get: function () { return this.hasAttribute("inert"); },
+    set: function (value) {
+      if (value) this.setAttribute("inert", "");
+      else this.removeAttribute("inert");
+    }
+  });
+  var inertStyle = document.createElement("style");
+  inertStyle.textContent = "[inert]{pointer-events:none!important;user-select:none!important}";
+  document.head.appendChild(inertStyle);
+}
 if (!AbortSignal.any) AbortSignal.any = function (signals) { var controller = new AbortController(); function abort(event) { controller.abort(event.target && event.target.reason); } for (var i = 0; i < signals.length; i++) { var signal = signals[i]; if (signal.aborted) { controller.abort(signal.reason); break; } signal.addEventListener("abort", abort); } return controller.signal; };
 if (!AbortSignal.prototype.throwIfAborted) Object.defineProperty(AbortSignal.prototype, "throwIfAborted", { configurable: true, writable: true, value: function () { if (this.aborted) throw this.reason; } });
 if (!AbortSignal.timeout) AbortSignal.timeout = function (ms) { var controller = new AbortController(); setTimeout(function () { controller.abort(new DOMException("The operation timed out.", "TimeoutError")); }, ms); return controller.signal; };

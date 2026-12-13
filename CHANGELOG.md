@@ -30,6 +30,14 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.3.8 — 2026-12-13
+
+- Add an `HTMLElement.inert` polyfill for Chromium 92.
+- Make the preview-notice acknowledgement fail-safe with a timeout instead of
+  leaving Continue permanently disabled.
+- Restore the WelcomeNotice UI; remove the 0.3.7 blanket suppression.
+- versionCode 11.
+
 ## 0.3.7 — 2026-12-12
 
 - Disable the legacy dsh WelcomeNotice modal that blocked touch input on the

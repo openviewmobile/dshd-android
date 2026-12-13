@@ -10,3 +10,9 @@ Chromium 92 compatibility fix.
   timeout no longer leaves Continue permanently disabled.
 - Restore the WelcomeNotice UI.
 - Android versionCode 11.
+
+## Artifact
+
+- Asset: `dshd-android-release.apk`
+- Size: 166,189,839 bytes
+- SHA-256: `7512d22cb0093ad5600be28fab5f1a6f85e52dbe6211f80c78f017f94c529341`

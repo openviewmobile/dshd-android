@@ -74,6 +74,19 @@ def patch_welcome_notice(rootfs: Path) -> None:
         js.write_text(text)
         print('patched welcome notice acknowledgement:', js)
 
+
+def patch_renderer_scope(rootfs: Path) -> None:
+    js = (rootfs / 'opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/'
+          '@deepseek-ai/dsh-client-ui-renderer/lib/client.js')
+    if not js.is_file():
+        return
+    text = js.read_text()
+    old = 'if (adapter === void 0) throw new SlotAssemblyError(`scope \'${scope}\' rendered without an installed adapter`);'
+    new = 'if (adapter === void 0) return null;'
+    if old in text:
+        js.write_text(text.replace(old, new, 1))
+        print('patched renderer missing-scope fallback:', js)
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit('usage: patch-rootfs-chromium92-syntax.py <rootfs-dir>')
@@ -81,6 +94,7 @@ def main() -> None:
     patch_frontend(rootfs)
     patch_clients(rootfs)
     patch_welcome_notice(rootfs)
+    patch_renderer_scope(rootfs)
 
 if __name__ == '__main__':
     main()

@@ -30,6 +30,16 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.4.0 — 2026-12-15
+
+- Fix plugin detail pages by tolerating missing session scope adapters.
+- Polyfill `URL.canParse` for Chromium 92.
+- Launch the SenseVoice worker with the rootfs Node binary; `process.execPath`
+  is the ELF loader under Android and previously caused "invalid ELF header".
+- Verified voice recording and the recognition pipeline on the physical phone
+  (silence correctly reports "no speech recognized").
+- versionCode 13.
+
 ## 0.3.9 — 2026-12-13
 
 - Add DejaVu fonts to the source-built rootfs so LibreOffice wasm can render

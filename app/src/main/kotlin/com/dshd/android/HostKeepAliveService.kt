@@ -133,6 +133,7 @@ class HostKeepAliveService : Service() {
         env["CORTEX_ROOT"] = rootfs.absolutePath
         env["HOME"] = home.absolutePath
         env["DSH_HOME"] = File(home, ".dsh").absolutePath
+        env["DSHD_NODE"] = node.absolutePath
         env["TMPDIR"] = tmp.absolutePath
         env["LD_LIBRARY_PATH"] = libPath
         env["LD_PRELOAD"] = File(runtime, "libcortex-hook.so").absolutePath

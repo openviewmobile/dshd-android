@@ -87,6 +87,19 @@ def patch_renderer_scope(rootfs: Path) -> None:
         js.write_text(text.replace(old, new, 1))
         print('patched renderer missing-scope fallback:', js)
 
+
+def patch_speech_node(rootfs: Path) -> None:
+    js = (rootfs / 'opt/node24/lib/node_modules/@deepseek-ai/dsh/node_modules/'
+          '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice/lib/index.js')
+    if not js.is_file():
+        return
+    text = js.read_text()
+    old = '\t\t\t\t\tprocess.execPath,\n'
+    new = '\t\t\t\t\t(process.env.DSHD_NODE || process.execPath),\n'
+    if old in text:
+        js.write_text(text.replace(old, new, 1))
+        print('patched speech worker node path:', js)
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit('usage: patch-rootfs-chromium92-syntax.py <rootfs-dir>')
@@ -95,6 +108,7 @@ def main() -> None:
     patch_clients(rootfs)
     patch_welcome_notice(rootfs)
     patch_renderer_scope(rootfs)
+    patch_speech_node(rootfs)
 
 if __name__ == '__main__':
     main()

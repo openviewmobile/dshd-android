@@ -11,3 +11,9 @@
 - Voice input pipeline VERIFIED on the physical phone through recording and
   recognition (silence reports no speech).
 - Android versionCode 13.
+
+## Artifact
+
+- Asset: `dshd-android-release.apk`
+- Size: 167,561,067 bytes
+- SHA-256: `c21554e168477767671047ab10f3a6b29e49626d146cad8afc28f8b1d1b78c02`

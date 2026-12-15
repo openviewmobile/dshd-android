@@ -27,9 +27,6 @@ if (!("inert" in HTMLElement.prototype)) {
       else this.removeAttribute("inert");
     }
   });
-  var inertStyle = document.createElement("style");
-  inertStyle.textContent = "[inert]{pointer-events:none!important;user-select:none!important}";
-  document.head.appendChild(inertStyle);
 }
 if (!AbortSignal.any) AbortSignal.any = function (signals) { var controller = new AbortController(); function abort(event) { controller.abort(event.target && event.target.reason); } for (var i = 0; i < signals.length; i++) { var signal = signals[i]; if (signal.aborted) { controller.abort(signal.reason); break; } signal.addEventListener("abort", abort); } return controller.signal; };
 if (!AbortSignal.prototype.throwIfAborted) Object.defineProperty(AbortSignal.prototype, "throwIfAborted", { configurable: true, writable: true, value: function () { if (this.aborted) throw this.reason; } });

@@ -30,6 +30,13 @@
   networking plus configurable DNS, and verify the built archive in CI.
 - Refresh 0.3.4 docs (Ubuntu 26.04, rootfs build chain, release/tag defaults).
 
+## 0.4.1 — 2026-12-15
+
+- Remove the `[inert] { pointer-events: none }` rule from the Chromium 92
+  polyfill; the onboarding modal is portaled under the app root, so the rule
+  made Continue unclickable on a fresh profile.
+- versionCode 14.
+
 ## 0.4.0 — 2026-12-15
 
 - Fix plugin detail pages by tolerating missing session scope adapters.

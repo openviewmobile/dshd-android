@@ -12,3 +12,9 @@ remains.
 
 - Fresh install, physical phone: preview notice opens and Continue dismisses it.
 - Android versionCode 14.
+
+## Artifact
+
+- Asset: `dshd-android-release.apk`
+- Size: 168,628,431 bytes
+- SHA-256: `b543dd8928b88561a02d37757d27a1f1985eac36102db5daa9db1c306049c8cc`

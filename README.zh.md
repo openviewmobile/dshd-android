@@ -2,7 +2,7 @@
 
 **DeepSeek Harness Desktop —— 在 Android 手机上运行真正的 AI 工作站。**
 
-[**下载当前 APK**](https://github.com/openviewmobile/dshd-android/releases/download/v0.4.0/dshd-android-release.apk) ·
+[**下载当前 APK**](https://github.com/openviewmobile/dshd-android/releases/download/v0.4.1/dshd-android-release.apk) ·
 [安装说明](#安装) · [界面截图](#截图) · [English](README.md)
 
 [![Android APK](https://github.com/openviewmobile/dshd-android/actions/workflows/android.yml/badge.svg)](https://github.com/openviewmobile/dshd-android/actions/workflows/android.yml)
@@ -14,12 +14,12 @@ DSHD 把完整的 Linux 运行时、Node.js、DeepSeek Harness Host 和 Web UI �
 APK。它直接运行在手机上：不需要电脑、不需要 root、不需要 Termux，也不需要另外
 安装 Linux。
 
-> **当前下载：** `0.4.0`，内置完整运行时，由 GitHub Actions 构建，使用
+> **当前下载：** `0.4.1`，内置完整运行时，由 GitHub Actions 构建，使用
 > **DSHD 发布密钥签名**。
 >
 > APK：**166 MB** · SHA-256：
-> `c21554e168477767671047ab10f3a6b29e49626d146cad8afc28f8b1d1b78c02`
-> · [校验文件](https://github.com/openviewmobile/dshd-android/releases/download/v0.4.0/dshd-android-release.apk.sha256)
+> `b543dd8928b88561a02d37757d27a1f1985eac36102db5daa9db1c306049c8cc`
+> · [校验文件](https://github.com/openviewmobile/dshd-android/releases/download/v0.4.1/dshd-android-release.apk.sha256)
 
 ## 你能得到什么
 
@@ -56,9 +56,9 @@ APK。它直接运行在手机上：不需要电脑、不需要 root、不需要
 
 请用 **Android 手机**打开：
 
-[**dshd-android-release.apk**](https://github.com/openviewmobile/dshd-android/releases/download/v0.4.0/dshd-android-release.apk)
+[**dshd-android-release.apk**](https://github.com/openviewmobile/dshd-android/releases/download/v0.4.1/dshd-android-release.apk)
 
-也可以打开 [Release 页面](https://github.com/openviewmobile/dshd-android/releases/tag/v0.4.0)
+也可以打开 [Release 页面](https://github.com/openviewmobile/dshd-android/releases/tag/v0.4.1)
 下载 `.apk`；同目录下有 `.sha256` 校验文件。
 
 ### 第 2 步：允许安装
